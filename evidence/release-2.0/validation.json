@@ -1,0 +1,145 @@
+{
+  "build_result": "C engine harness compiled with GCC MinGW 15.2",
+  "release_path": "E:\\Ai\\delta-downloader\\submission\\DeltaDownloader.exe",
+  "fixture": "local deterministic HTTP server on loopback; no IDM transfers performed",
+  "fixture_bytes": 1048611,
+  "fixture_sha256": "f667fce6f29ca02270b3c380dab919447640706beae05297b196170e4cc708e4",
+  "tests": [
+    {
+      "name": "segmented HTTP range",
+      "result": "PASS",
+      "details": "exit=0; 5.17s; requests=6; bytes=1048611; SHA-256=f667fce6f29ca02270b3c380dab919447640706beae05297b196170e4cc708e4"
+    },
+    {
+      "name": "multiple distinct byte ranges",
+      "result": "PASS",
+      "details": "5 distinct GET ranges"
+    },
+    {
+      "name": "server without range support",
+      "result": "PASS",
+      "details": "exit=0; 0.09s; requests=3; bytes=1048611; SHA-256=f667fce6f29ca02270b3c380dab919447640706beae05297b196170e4cc708e4"
+    },
+    {
+      "name": "server ignoring requested ranges",
+      "result": "PASS",
+      "details": "exit=0; 0.09s; requests=3; bytes=1048611; SHA-256=f667fce6f29ca02270b3c380dab919447640706beae05297b196170e4cc708e4"
+    },
+    {
+      "name": "HEAD rejected fallback",
+      "result": "PASS",
+      "details": "exit=0; 0.09s; requests=6; bytes=1048611; SHA-256=f667fce6f29ca02270b3c380dab919447640706beae05297b196170e4cc708e4"
+    },
+    {
+      "name": "HTTP redirect",
+      "result": "PASS",
+      "details": "exit=0; 0.09s; requests=12; bytes=1048611; SHA-256=f667fce6f29ca02270b3c380dab919447640706beae05297b196170e4cc708e4"
+    },
+    {
+      "name": "chunked unknown length",
+      "result": "PASS",
+      "details": "exit=0; 0.09s; requests=3; bytes=1048611; SHA-256=f667fce6f29ca02270b3c380dab919447640706beae05297b196170e4cc708e4"
+    },
+    {
+      "name": "zero byte file",
+      "result": "PASS",
+      "details": "exit=0; 0.09s; requests=3; bytes=0; SHA-256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "missing resource",
+      "result": "PASS",
+      "details": "exit=1; 1.58s; requests=6; bytes=no output; elta-downloader\\tests\\runs\\20261117-225302\\404.bin error=\r 1 Error 0/0 connections=4 resumable=0 speed=0 path=E:\\Ai\\delta-downloader\\tests\\runs\\20261117-225302\\404.bin error=The server did not provide a valid download response (HTTP 404).\r "
+    },
+    {
+      "name": "invalid Content-Range",
+      "result": "PASS",
+      "details": "exit=1; 1.58s; requests=6; bytes=no output; der\\tests\\runs\\20261117-225302\\bad-range.bin error=\r 1 Error 0/0 connections=4 resumable=0 speed=0 path=E:\\Ai\\delta-downloader\\tests\\runs\\20261117-225302\\bad-range.bin error=The server did not provide a valid download response (HTTP 206).\r "
+    },
+    {
+      "name": "no validator conservative fallback",
+      "result": "PASS",
+      "details": "exit=0; 0.09s; requests=3; bytes=1048611; SHA-256=f667fce6f29ca02270b3c380dab919447640706beae05297b196170e4cc708e4"
+    },
+    {
+      "name": "interrupted response retry",
+      "result": "PASS",
+      "details": "exit=0; 0.59s; requests=10; bytes=1048611; SHA-256=f667fce6f29ca02270b3c380dab919447640706beae05297b196170e4cc708e4"
+    },
+    {
+      "name": "pause saves incomplete parts",
+      "result": "PASS",
+      "details": "exit=0; persisted=163840 bytes; final exists=False"
+    },
+    {
+      "name": "resume after process restart",
+      "result": "PASS",
+      "details": "exit=0; 0.97s; If-Range headers=4; integrity=True"
+    },
+    {
+      "name": "resume requests skip saved bytes",
+      "result": "PASS",
+      "details": "bytes=0-0; bytes=40960-262152; bytes=303113-524305; bytes=827419-1048610; bytes=565266-786458"
+    },
+    {
+      "name": "changed ETag restarts safely",
+      "result": "PASS",
+      "details": "exit=0; new representation integrity=True"
+    },
+    {
+      "name": "pause keeps bytes that already arrived",
+      "result": "PASS",
+      "details": "exit=0; 8.05s; part sizes=[10000, 10000, 10000, 10000]; final exists=False"
+    },
+    {
+      "name": "resume continues from kept bytes",
+      "result": "PASS",
+      "details": "exit=0; 0.09s; integrity=True; resumed range starts=[10000, 272153, 534306, 796459]"
+    },
+    {
+      "name": "destination collision preserved",
+      "result": "PASS",
+      "details": "exit=2; original file unchanged; ADD_ERROR The destination is too long, invalid, already exists, or is already used by another download.\r "
+    },
+    {
+      "name": "Unicode destination",
+      "result": "PASS",
+      "details": "exit=0; integrity=True"
+    },
+    {
+      "name": "aggregate speed limit",
+      "result": "PASS",
+      "details": "exit=0; 4.08s for 1048611 bytes at 256 KiB/s configured"
+    },
+    {
+      "name": "one-job queue concurrency",
+      "result": "PASS",
+      "details": "exit=0; a-downloader\\tests\\runs\\20261117-225302\\queue-test.bin error=\r 2 Completed 1048611/1048611 connections=4 resumable=1 speed=0 path=E:\\Ai\\delta-downloader\\tests\\runs\\20261117-225302\\queue-test.bin.second error=\r QUEUE_OK\r "
+    },
+    {
+      "name": "daily scheduler gate",
+      "result": "PASS",
+      "details": "exit=0; downloader\\tests\\runs\\20261117-225302\\schedule-test.bin error=\r 1 Completed 1048611/1048611 connections=4 resumable=1 speed=0 path=E:\\Ai\\delta-downloader\\tests\\runs\\20261117-225302\\schedule-test.bin error=\r SCHEDULE_OK\r "
+    },
+    {
+      "name": "settings survive process restart",
+      "result": "PASS",
+      "details": "Unicode destination, parallelism5, connections7,512KiB/s, overnight22:00–06:00; SETTINGS_WRITTEN; SETTINGS_PERSISTED"
+    },
+    {
+      "name": "remove paused job clears only owned partial files",
+      "result": "PASS",
+      "details": "exit=0; final_file_exists=False; remaining_parts=0; history_absent_after_restart=True; integrity=True; PAUSED_HISTORY_REMOVED"
+    },
+    {
+      "name": "remove completed history preserves file",
+      "result": "PASS",
+      "details": "exit=0; final_file_exists=True; remaining_parts=0; history_absent_after_restart=True; integrity=True; COMPLETED_HISTORY_REMOVED"
+    }
+  ],
+  "logs": "E:\\Ai\\delta-downloader\\tests\\runs\\20261117-225302",
+  "limitations": [
+    "These tests verify Delta against controlled HTTP responses; they do not establish equivalence with IDM.",
+    "Real HTTPS and browser end-to-end handoff require separate verification."
+  ],
+  "state_regression_logs": "E:\\Ai\\delta-downloader\\tests\\runs\\state-20261117-225332"
+}

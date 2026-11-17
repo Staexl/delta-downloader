@@ -1,0 +1,376 @@
+<!doctype html>
+<!--
+THESIS: The queue is the page. Every transfer is readable in one dense ledger, and one live stage above it
+shows the selected transfer at work. Refuses the category's sidebar-and-grey-grid utility and the previous
+build's banner over three cards.
+OWN-WORLD: Two skins on one structure. Midnight: ink-navy canvas, raised navy panels, hairline rules,
+ice-blue actions, champagne data packets, light numerals. Caramella: blush candy chrome, plum ink outlines,
+magenta capsule buttons, violet-to-mint progress, a raster concert stage with dancing chibi sprites.
+STORY: See what is moving, how fast and what needs attention; add a link, magnet or torrent in one step;
+trust that a dropped server is handled.
+FIRST VIEWPORT: masthead (brand, search, Add download) / stage (selected transfer readouts beside the live
+scene) / status tabs / ledger rows / status bar.
+FORM: stage plus ledger, inherited from the owner's approved Nocturne and Pop Concert studies.
+-->
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delta Downloader</title>
+<link rel="icon" href="data:,">
+<script>
+  // Paint in the saved theme before the first frame.
+  try { document.documentElement.dataset.theme = localStorage.getItem('delta-theme') || 'midnight'; } catch (error) {}
+</script>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/midnight.css">
+<link rel="stylesheet" href="css/caramella.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2.8 22.2 21H1.8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 10.4 16.4 18H7.6z" fill="currentColor"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.5 5.6v12.8a.6.6 0 0 0 .9.5l10.3-6.4a.6.6 0 0 0 0-1L9.4 5.1a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.8" y="5" width="3.6" height="14" rx="1.1" fill="currentColor" stroke="none"/><rect x="13.6" y="5" width="3.6" height="14" rx="1.1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.6a2 2 0 0 1 2-2h3.9l2.1 2.4h7a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 7V4.8h4V7M6.8 7l.9 12.2h8.6L17.2 7M10.2 10.5v5.5M13.8 10.5v5.5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7.5h8.5M17.5 7.5H20M4 16.5h2.5M11.5 16.5H20"/><circle cx="15" cy="7.5" r="2.4"/><circle cx="9" cy="16.5" r="2.4"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.2 13.8a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1.1 1.1M13.8 10.2a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.6l1.1-1.1"/></symbol>
+    <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M5.5 4.5v7.3a6.5 6.5 0 0 0 13 0V4.5h-4.2v7.3a2.3 2.3 0 0 1-4.6 0V4.5zM5.5 8.4h4.2M14.3 8.4h4.2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.6 4.4 4.4L19 7.4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.2 21 19.5H3zM12 10v4.4M12 17v.2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.3"/><path d="M12 7.6V12l3 1.9"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></symbol>
+    <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m6.5 14.5 5.5-5.5 5.5 5.5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M5 15V6.5A1.5 1.5 0 0 1 6.500 5H15"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4.6V9h-4.4"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v13.5M6.5 13l5.5 5.5 5.500-5.5"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5.5M6.5 11 12 5.5l5.500 5.5"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 4 8.200 4.500-8.200 4.500-8.200-4.500zM3.800 13 12 17.500l8.200-4.500"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M11 7H6.500A1.500 1.500 0 0 0 5 8.500v9A1.500 1.500 0 0 0 6.500 19h9a1.500 1.500 0 0 0 1.500-1.500V13"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><path d="M3.300 19a5.700 5.700 0 0 1 11.400 0"/><circle cx="17" cy="10" r="2.400"/><path d="M16.200 14.500A4.500 4.500 0 0 1 20.700 19"/></symbol>
+    <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.300"/><path d="M12 11v5.200M12 7.800V8"/></symbol>
+    <symbol id="i-stage" viewBox="0 0 24 24"><rect x="3.800" y="4.800" width="16.400" height="14.400" rx="2.200"/><path d="M14.500 4.800v14.400M8.800 9.500 11.300 12 8.800 14.500"/></symbol>
+    <symbol id="i-play-all" viewBox="0 0 24 24"><path d="M5.500 6v12L12 12zM12.500 6v12L19 12z" fill="currentColor" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pause-all" viewBox="0 0 24 24"><rect x="4.200" y="5" width="3" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="9.200" y="5" width="3" height="14" rx="1" fill="currentColor" stroke="none"/><path d="M16 6.500v11M19.500 6.500v11" stroke-width="2.500"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3.500 7 2.900v5.300c0 4-2.900 7-7 8.800-4.100-1.800-7-4.800-7-8.800V6.400z"/><path d="m9 12 2.200 2.200L15.200 10.200"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.500h7l4 4V20a.500.500 0 0 1-.500.500h-10.500a.500.500 0 0 1-.500-.500V4a.500.500 0 0 1 .500-.500zM14 3.500v4h4"/></symbol>
+  </defs>
+</svg>
+
+<div class="app" id="app">
+
+  <header class="masthead">
+    <div class="brand">
+      <svg class="brand-mark" aria-hidden="true"><use href="#i-logo"/></svg>
+      <span class="brand-name"><b>Delta</b><span>Downloader</span></span>
+    </div>
+    <label class="search" for="search">
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="search" type="search" placeholder="Search by name or link" autocomplete="off" spellcheck="false">
+      <kbd>Ctrl F</kbd>
+    </label>
+    <div class="mast-actions">
+      <button class="btn quiet square" id="btn-resume-all" type="button" title="Resume all"><svg class="icon" aria-hidden="true"><use href="#i-play-all"/></svg><span class="sr">Resume all</span></button>
+      <button class="btn quiet square" id="btn-pause-all" type="button" title="Pause all"><svg class="icon" aria-hidden="true"><use href="#i-pause-all"/></svg><span class="sr">Pause all</span></button>
+      <span class="mast-rule" aria-hidden="true"></span>
+      <button class="btn quiet square" id="btn-theme" type="button" title="Switch theme"><svg class="icon" aria-hidden="true"><use href="#i-theme"/></svg><span class="sr">Switch theme</span></button>
+      <button class="btn quiet square" id="btn-settings" type="button" title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="sr">Settings</span></button>
+      <button class="btn primary" id="btn-add" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add download</button>
+    </div>
+  </header>
+
+  <section class="stage" id="stage" aria-label="Selected download">
+    <div class="stage-art" aria-hidden="true">
+      <canvas class="scene" id="scene"></canvas>
+      <div class="concert">
+        <div class="concert-beams"><i></i><i></i><i></i><i></i></div>
+        <img class="concert-sign" src="assets/wordmark.webp" alt="" draggable="false">
+        <div class="dancer dancer-left"></div>
+        <div class="dancer dancer-right"></div>
+        <div class="concert-meters" id="meters"></div>
+      </div>
+    </div>
+    <div class="stage-card" id="stage-card"></div>
+  </section>
+
+  <section class="workspace">
+    <div class="filters">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Filter by status"></div>
+      <div class="filter-tools">
+        <label class="select">
+          <span class="sr">File type</span>
+          <select id="category">
+            <option value="all">All file types</option>
+            <option value="Videos">Videos</option>
+            <option value="Music">Music</option>
+            <option value="Documents">Documents</option>
+            <option value="Programs">Programs</option>
+            <option value="Archives">Archives</option>
+            <option value="Images">Images</option>
+            <option value="Other">Other</option>
+            <option value="torrent">Torrents</option>
+          </select>
+          <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+        </label>
+        <button class="btn quiet square" id="btn-stage" type="button" title="Hide the stage"><svg class="icon" aria-hidden="true"><use href="#i-stage"/></svg><span class="sr">Show or hide the stage</span></button>
+      </div>
+    </div>
+    <div class="ledger" id="ledger">
+      <div class="ledger-head" id="ledger-head">
+        <button type="button" data-sort="name" class="col-name">Name</button>
+        <button type="button" data-sort="size" class="col-size">Size</button>
+        <button type="button" data-sort="status" class="col-status">Status</button>
+        <button type="button" data-sort="progress" class="col-progress">Progress</button>
+        <button type="button" data-sort="speed" class="col-speed">Speed</button>
+        <button type="button" data-sort="eta" class="col-eta">Time left</button>
+        <span class="col-actions"></span>
+      </div>
+      <div class="ledger-body" id="rows" role="listbox" aria-multiselectable="true" aria-label="Downloads" tabindex="0"></div>
+      <div class="empty" id="empty" hidden></div>
+    </div>
+  </section>
+
+  <aside class="inspector" id="inspector" hidden aria-label="Download details">
+    <div class="inspector-bar">
+      <div class="tabs small" id="inspector-tabs" role="tablist"></div>
+      <button class="btn quiet square" id="btn-inspector-close" type="button" title="Hide details"><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg><span class="sr">Hide details</span></button>
+    </div>
+    <div class="inspector-body" id="inspector-body"></div>
+  </aside>
+
+  <footer class="statusbar">
+    <button class="status-item link" id="status-folder" type="button" title="Open the download folder"></button>
+    <span class="status-item" id="status-free"></span>
+    <span class="status-spacer"></span>
+    <span class="status-item" id="status-note"></span>
+    <span class="status-item rate" id="status-down"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><b>0 B/s</b></span>
+    <span class="status-item rate" id="status-up" hidden><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg><b>0 B/s</b></span>
+  </footer>
+</div>
+
+<div class="menu" id="menu" role="menu" hidden></div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<div class="drop" id="drop" hidden><div><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><b>Drop to add</b><span>A .torrent file, a web link or a magnet link</span></div></div>
+
+<dialog class="sheet" id="dlg-add" aria-labelledby="add-title">
+  <form method="dialog" id="add-form">
+    <header class="sheet-head">
+      <h2 id="add-title">Add download</h2>
+      <button class="btn quiet square" type="button" data-close title="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span class="sr">Close</span></button>
+    </header>
+    <div class="sheet-body">
+      <div class="field">
+        <label for="add-links">Links</label>
+        <textarea id="add-links" rows="4" spellcheck="false" placeholder="Paste web links or magnet links, one per line"></textarea>
+        <div class="field-row between">
+          <span class="hint" id="add-summary">Web links (http, https) and magnet links are recognised automatically.</span>
+          <button class="btn subtle" type="button" id="add-torrent-file"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>Open .torrent file</button>
+        </div>
+      </div>
+      <div class="torrent-card" id="add-torrent" hidden></div>
+      <div class="field">
+        <label for="add-dir">Save to</label>
+        <div class="field-row">
+          <input id="add-dir" type="text" spellcheck="false" autocomplete="off">
+          <button class="btn subtle" type="button" id="add-browse">Browse</button>
+        </div>
+      </div>
+      <div class="field" id="add-name-field">
+        <label for="add-name">File name <span class="optional">optional</span></label>
+        <input id="add-name" type="text" spellcheck="false" autocomplete="off" placeholder="Keep the name the server suggests">
+      </div>
+      <details class="more" id="add-more">
+        <summary>More options</summary>
+        <div class="grid-2">
+          <div class="field">
+            <label for="add-connections">Connections</label>
+            <label class="select">
+              <select id="add-connections">
+                <option value="0">Use my default</option>
+                <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option>
+              </select>
+              <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+            </label>
+          </div>
+          <div class="field">
+            <label for="add-hash">Checksum <span class="optional">MD5 or SHA-256</span></label>
+            <input id="add-hash" type="text" spellcheck="false" autocomplete="off" placeholder="Verify the file after download">
+          </div>
+        </div>
+        <div class="field">
+          <label for="add-mirrors">Mirror links <span class="optional">same file on other servers</span></label>
+          <textarea id="add-mirrors" rows="2" spellcheck="false" placeholder="If the first server stops answering, Delta continues from these. One per line."></textarea>
+        </div>
+      </details>
+      <p class="form-error" id="add-error" role="alert" hidden></p>
+    </div>
+    <footer class="sheet-foot">
+      <button class="btn subtle" type="button" id="add-paused">Add paused</button>
+      <button class="btn primary" type="submit" id="add-start">Download now</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet narrow" id="dlg-link" aria-labelledby="link-title">
+  <form method="dialog" id="link-form">
+    <header class="sheet-head">
+      <h2 id="link-title">Use a new link</h2>
+      <button class="btn quiet square" type="button" data-close title="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span class="sr">Close</span></button>
+    </header>
+    <div class="sheet-body">
+      <p class="lead" id="link-lead"></p>
+      <div class="field">
+        <label for="link-url">New link</label>
+        <input id="link-url" type="text" spellcheck="false" autocomplete="off" placeholder="https://">
+      </div>
+      <div class="field">
+        <label for="link-mirrors">Mirror links <span class="optional">optional, one per line</span></label>
+        <textarea id="link-mirrors" rows="3" spellcheck="false"></textarea>
+      </div>
+      <p class="hint">The part already downloaded is kept when the new address serves a file of the same size.</p>
+      <p class="form-error" id="link-error" role="alert" hidden></p>
+    </div>
+    <footer class="sheet-foot">
+      <button class="btn subtle" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="submit">Save and resume</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet narrow" id="dlg-confirm" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <header class="sheet-head"><h2 id="confirm-title"></h2></header>
+    <div class="sheet-body"><p class="lead" id="confirm-text"></p></div>
+    <footer class="sheet-foot">
+      <button class="btn subtle" type="button" data-close>Cancel</button>
+      <button class="btn danger" type="submit" id="confirm-ok"></button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog class="sheet wide" id="dlg-settings" aria-labelledby="settings-title" tabindex="-1">
+  <form method="dialog" id="settings-form">
+    <header class="sheet-head">
+      <h2 id="settings-title">Settings</h2>
+      <button class="btn quiet square" type="button" data-close title="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span class="sr">Close</span></button>
+    </header>
+    <div class="sheet-body settings">
+      <nav class="settings-nav" id="settings-nav" aria-label="Settings sections"></nav>
+      <div class="settings-panes" id="settings-panes">
+        <section data-pane="General">
+          <div class="field">
+            <label for="set-dir">Download folder</label>
+            <div class="field-row"><input id="set-dir" type="text" spellcheck="false"><button class="btn subtle" type="button" id="set-browse">Browse</button></div>
+          </div>
+          <div class="field">
+            <span class="label">Theme</span>
+            <div class="choice themes" role="radiogroup" aria-label="Theme">
+              <label><input type="radio" name="set-theme" value="midnight"><span><em class="swatch swatch-midnight" aria-hidden="true"></em><b>Midnight</b><i>Navy, calm, kinetic</i></span></label>
+              <label><input type="radio" name="set-theme" value="caramella"><span><em class="swatch swatch-caramella" aria-hidden="true"></em><b>Caramella</b><i>Pink pop concert</i></span></label>
+            </div>
+          </div>
+          <div class="field">
+            <span class="label">Motion</span>
+            <div class="choice" role="radiogroup" aria-label="Motion">
+              <label><input type="radio" name="set-motion" value="full"><span><b>Full</b><i>Live scene and dancers</i></span></label>
+              <label><input type="radio" name="set-motion" value="reduced"><span><b>Reduced</b><i>Still scene, quiet updates</i></span></label>
+            </div>
+          </div>
+          <label class="switch"><input type="checkbox" id="set-clipboard"><span class="track"></span><span><b>Offer copied links</b><i>When you copy a web or magnet link, Delta offers to download it.</i></span></label>
+          <div class="field">
+            <span class="label">Download list</span>
+            <div class="field-row">
+              <button class="btn subtle" type="button" id="set-export-json">Export as JSON</button>
+              <button class="btn subtle" type="button" id="set-export-csv">Export as CSV</button>
+              <button class="btn subtle" type="button" id="set-import">Import a list</button>
+            </div>
+          </div>
+        </section>
+        <section data-pane="Transfers">
+          <div class="grid-2">
+            <div class="field"><label for="set-parallel">Downloads at the same time</label><input id="set-parallel" type="number" min="1" max="16"></div>
+            <div class="field"><label for="set-connections">Connections per file</label><input id="set-connections" type="number" min="1" max="8"></div>
+            <div class="field"><label for="set-limit">Download limit <span class="optional">KiB/s, 0 = none</span></label><input id="set-limit" type="number" min="0"></div>
+            <div class="field"><label for="set-uplimit">Upload limit <span class="optional">KiB/s, 0 = none</span></label><input id="set-uplimit" type="number" min="0"></div>
+          </div>
+          <label class="switch"><input type="checkbox" id="set-resume"><span class="track"></span><span><b>Continue unfinished downloads when Delta starts</b><i>Off: they wait paused until you resume them.</i></span></label>
+        </section>
+        <section data-pane="Recovery">
+          <label class="switch"><input type="checkbox" id="set-retry"><span class="track"></span><span><b>Keep trying when a server stops answering</b><i>The partial file is kept. Delta waits, retries with growing pauses, and switches to mirror links when a download has them.</i></span></label>
+          <div class="field"><label for="set-retry-limit">Give up after <span class="optional">minutes without progress, 0 = never</span></label><input id="set-retry-limit" type="number" min="0" max="10080"></div>
+        </section>
+        <section data-pane="Torrents">
+          <div class="field">
+            <label for="set-seed">After a torrent finishes</label>
+            <label class="select"><select id="set-seed">
+              <option value="0">Stop uploading</option>
+              <option value="100">Share until I gave back as much as I got</option>
+              <option value="200">Share until I gave back twice as much</option>
+              <option value="-1">Keep sharing until I pause it</option>
+            </select><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></label>
+            <span class="hint">Uploading while a torrent downloads always stays on; that is how the swarm works.</span>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label for="set-peers">Peers per torrent</label><input id="set-peers" type="number" min="5" max="300"></div>
+            <div class="field"><label for="set-port">Incoming port</label><input id="set-port" type="number" min="1024" max="65535"></div>
+          </div>
+          <label class="switch"><input type="checkbox" id="set-incoming"><span class="track"></span><span><b>Accept incoming peer connections</b><i>More peers can reach you. Windows Firewall may ask once.</i></span></label>
+          <label class="switch"><input type="checkbox" id="set-magnet"><span class="track"></span><span><b>Offer Delta for magnet links</b><i>Adds Delta to the apps Windows can open magnet links with.</i></span></label>
+          <label class="switch"><input type="checkbox" id="set-torrent-files"><span class="track"></span><span><b>Offer Delta for .torrent files</b><i>Adds Delta to the apps Windows can open torrent files with.</i></span></label>
+        </section>
+        <section data-pane="Schedule">
+          <label class="switch"><input type="checkbox" id="set-schedule"><span class="track"></span><span><b>Download only during these hours</b><i>Outside the window, running downloads wait in the queue. Delta has to stay open.</i></span></label>
+          <div class="grid-2">
+            <div class="field"><label for="set-start">From</label><input id="set-start" type="time"></div>
+            <div class="field"><label for="set-end">Until</label><input id="set-end" type="time"></div>
+          </div>
+        </section>
+        <section data-pane="Network">
+          <div class="field">
+            <label for="set-proxy">HTTP proxy <span class="optional">host:port</span></label>
+            <input id="set-proxy" type="text" spellcheck="false" placeholder="Empty: use the Windows proxy settings">
+            <span class="hint">Applies to web downloads. Torrent peers connect directly.</span>
+          </div>
+        </section>
+        <section data-pane="About">
+          <div class="about">
+            <svg class="about-mark" aria-hidden="true"><use href="#i-logo"/></svg>
+            <div>
+              <h3>Delta Downloader <span id="about-version"></span></h3>
+              <p>A personal download manager: segmented web downloads, torrents and magnet links, with a native C engine and automatic recovery when a server drops.</p>
+<h4 class="about-keys-title">Shortcuts</h4>
+              <dl class="keys">
+                <div><dt><kbd>Ctrl</kbd> <kbd>N</kbd></dt><dd>Add a download</dd></div>
+                <div><dt><kbd>Ctrl</kbd> <kbd>V</kbd></dt><dd>Paste a link anywhere</dd></div>
+                <div><dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Search</dd></div>
+                <div><dt><kbd>Ctrl</kbd> <kbd>,</kbd></dt><dd>Settings</dd></div>
+                <div><dt><kbd>Ctrl</kbd> <kbd>A</kbd></dt><dd>Select all</dd></div>
+                <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move the selection</dd></div>
+                <div><dt><kbd>Space</kbd></dt><dd>Pause or resume</dd></div>
+                <div><dt><kbd>Enter</kbd></dt><dd>Open, pause, resume</dd></div>
+                <div><dt><kbd>Delete</kbd></dt><dd>Remove from the list</dd></div>
+                <div><dt><kbd>Esc</kbd></dt><dd>Clear search, selection</dd></div>
+              </dl>
+            </div>
+          </div>
+        </section>
+        <p class="form-error" id="settings-error" role="alert" hidden></p>
+      </div>
+    </div>
+    <footer class="sheet-foot">
+      <button class="btn subtle" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="submit">Save settings</button>
+    </footer>
+  </form>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

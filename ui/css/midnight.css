@@ -1,0 +1,115 @@
+/* Midnight — Nocturne's ink-navy identity with the Kinetic transfer scene. */
+
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+  --canvas: #071426;
+  --panel: #0b1d35;
+  --panel-2: #102640;
+  --masthead: transparent;
+  --statusbar: transparent;
+  --line: rgba(188, 216, 255, .11);
+  --line-strong: rgba(188, 216, 255, .58);
+  --text: #e4eefc;
+  --text-2: #a0b4ce;
+  --text-3: #8ea2be;
+  --accent: #bcd8ff;
+  --brand-mark: #bcd8ff;
+  --packet: #ecd3a4;
+  --primary: #bcd8ff;
+  --primary-hover: #d3e5ff;
+  --primary-ink: #06203f;
+  --danger: #ff9d9d;
+  --danger-ink: #3a0a12;
+  --field: rgba(188, 216, 255, .05);
+  --field-line: rgba(188, 216, 255, .42);
+  --hover: rgba(188, 216, 255, .06);
+  --hover-strong: rgba(188, 216, 255, .11);
+  --selected: #15304f;
+  --selected-line: rgba(188, 216, 255, .24);
+  --chip: rgba(188, 216, 255, .10);
+  --chip-on: #bcd8ff;
+  --chip-on-ink: #06203f;
+  --ok: #8fdcb8;
+  --warn: #e6c48c;
+  --wait: #f0b47a;
+  --err: #ffa3a3;
+  --info: #bcd8ff;
+  --track: rgba(188, 216, 255, .13);
+  --fill: #bcd8ff;
+  --fill-paused: #cdb084;
+  --fill-done: #8fdcb8;
+  --fill-error: #ff9d9d;
+  --fill-waiting: #f0b47a;
+  --fill-partial: rgba(188, 216, 255, .5);
+  --focus: #ffffff;
+  --focus-ring: rgba(188, 216, 255, .22);
+  --menu: #10253f;
+  --menu-line: rgba(188, 216, 255, .20);
+  --sheet: #0c1f38;
+  --sheet-foot: rgba(4, 12, 26, .35);
+  --toast: #14304f;
+  --toast-ink: #e4eefc;
+  --backdrop: rgba(2, 8, 18, .62);
+  --error-bg: rgba(255, 150, 150, .10);
+  --shadow-pop: 0 22px 54px rgba(0, 5, 16, .6), 0 3px 10px rgba(0, 5, 16, .45);
+  --scroll: rgba(188, 216, 255, .20);
+  --scroll-hover: rgba(188, 216, 255, .36);
+  --switch-off: transparent;
+  --switch-line: #8296b3;
+  --switch-knob-off: #a0b4ce;
+  --shade: rgba(0, 5, 16, .6);
+  --switch-on: #bcd8ff;
+  --switch-knob: #071426;
+}
+
+/* stage: readouts on the left, the transfer assembly on the right */
+[data-theme="midnight"] .stage {
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(188, 216, 255, .09), transparent 58%),
+    linear-gradient(180deg, #0f2643, #0b1d36);
+  box-shadow: 0 14px 34px rgba(0, 6, 18, .34), 0 1px 0 rgba(255, 255, 255, .04) inset;
+}
+[data-theme="midnight"] .stage-card { width: min(56%, 760px); padding: 20px 26px 18px; }
+[data-theme="midnight"] .scene { top: 0; right: 0; width: calc(100% - min(56%, 760px)); height: 100%; }
+[data-theme="midnight"] .stage-art::before {
+  content: ""; position: absolute; top: 18px; bottom: 18px; left: min(56%, 760px); width: 1px; background: var(--line);
+}
+[data-theme="midnight"] .now-percent { color: #f4f8ff; }
+html[data-inspector="on"][data-theme="midnight"] .stage-card { padding: 14px 24px 12px; }
+[data-theme="midnight"] .now-actions [data-stage="toggle"] { color: var(--accent); border-color: rgba(188, 216, 255, .34); padding-inline: 16px; }
+[data-theme="midnight"] .now-actions [data-stage="toggle"]:hover { background: rgba(188, 216, 255, .12); border-color: var(--accent); }
+
+/* tabs: quiet words with an underline */
+[data-theme="midnight"] .tab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: -3px; height: 2px; border-radius: 2px; background: var(--accent);
+}
+[data-theme="midnight"] .filters { border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+[data-theme="midnight"] .ledger { margin-top: 0; }
+
+/* file-type tiles */
+[data-theme="midnight"] .ftype { --cat: #9db0c9; --ftype-bg: #11284a; --ftype-ink: var(--cat); --ftype-fold: color-mix(in srgb, var(--cat) 70%, #11284a); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cat) 30%, transparent); }
+[data-theme="midnight"] .ftype[data-cat="Videos"] { --cat: #9cbcff; }
+[data-theme="midnight"] .ftype[data-cat="Music"] { --cat: #c9adff; }
+[data-theme="midnight"] .ftype[data-cat="Documents"] { --cat: #9fe0cb; }
+[data-theme="midnight"] .ftype[data-cat="Programs"] { --cat: #f3bd8f; }
+[data-theme="midnight"] .ftype[data-cat="Archives"] { --cat: #e6c88f; }
+[data-theme="midnight"] .ftype[data-cat="Images"] { --cat: #f5aecd; }
+[data-theme="midnight"] .ftype[data-cat="torrent"] { --cat: #86d9ea; }
+
+[data-theme="midnight"] .toast { border-color: rgba(188, 216, 255, .26); }
+
+/* selection: an accent edge plus a hairline, so it never reads as hover */
+[data-theme="midnight"] .row[aria-selected="true"] { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px rgba(188, 216, 255, .28); }
+
+/* details: monospace text is heavier than Segoe, so it steps back */
+[data-theme="midnight"] .mono { color: var(--text-2); }
+
+/* narrow windows: give the stage card more room so the action row never leaves the stage (after the card cap above) */
+@media (max-width: 1080px) {
+  [data-theme="midnight"] .stage-card { width: 64%; padding-inline: 22px; }
+  [data-theme="midnight"] .scene { width: 36%; }
+  [data-theme="midnight"] .stage-art::before { left: 64%; }
+  [data-theme="midnight"] .now-stats { gap: 22px; }
+  [data-theme="midnight"] .now-stats .stat:nth-child(n+5) { display: none; }
+}

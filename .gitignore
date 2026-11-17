@@ -1,0 +1,11 @@
+# Build output, test runs and release packages (the releases page has the zips)
+/build/
+/tests/runs/
+*.exe
+*.zip
+*.o
+*.obj
+*.res
+__pycache__/
+# Written per machine by install-browser.ps1
+browser-extension/com.delta.downloader.json

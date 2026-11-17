@@ -1,0 +1,198 @@
+[
+  {
+    "file": "midnight-main.png",
+    "theme": "midnight",
+    "state": "main",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:01.584Z"
+  },
+  {
+    "file": "midnight-empty.png",
+    "theme": "midnight",
+    "state": "empty",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:03.772Z"
+  },
+  {
+    "file": "midnight-compact.png",
+    "theme": "midnight",
+    "state": "compact",
+    "window": "960x640",
+    "captured": "2026-11-17T20:42:06.049Z"
+  },
+  {
+    "file": "midnight-compact-details.png",
+    "theme": "midnight",
+    "state": "compact-details",
+    "window": "960x640",
+    "captured": "2026-11-17T20:42:08.251Z"
+  },
+  {
+    "file": "midnight-add-dialog.png",
+    "theme": "midnight",
+    "state": "add-dialog",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:10.514Z"
+  },
+  {
+    "file": "midnight-settings-general.png",
+    "theme": "midnight",
+    "state": "settings-general",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:12.767Z"
+  },
+  {
+    "file": "midnight-settings-torrents.png",
+    "theme": "midnight",
+    "state": "settings-torrents",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:14.996Z"
+  },
+  {
+    "file": "midnight-settings-about.png",
+    "theme": "midnight",
+    "state": "settings-about",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:17.318Z"
+  },
+  {
+    "file": "midnight-details-files.png",
+    "theme": "midnight",
+    "state": "details-files",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:19.659Z"
+  },
+  {
+    "file": "midnight-details-peers.png",
+    "theme": "midnight",
+    "state": "details-peers",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:21.993Z"
+  },
+  {
+    "file": "midnight-waiting-selected.png",
+    "theme": "midnight",
+    "state": "waiting-selected",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:24.236Z"
+  },
+  {
+    "file": "midnight-failed-selected.png",
+    "theme": "midnight",
+    "state": "failed-selected",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:26.557Z"
+  },
+  {
+    "file": "midnight-stage-hidden.png",
+    "theme": "midnight",
+    "state": "stage-hidden",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:28.787Z"
+  },
+  {
+    "file": "midnight-wide.png",
+    "theme": "midnight",
+    "state": "wide",
+    "window": "1920x1080",
+    "captured": "2026-11-17T20:42:31.182Z"
+  },
+  {
+    "file": "caramella-main.png",
+    "theme": "caramella",
+    "state": "main",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:33.432Z"
+  },
+  {
+    "file": "caramella-empty.png",
+    "theme": "caramella",
+    "state": "empty",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:35.653Z"
+  },
+  {
+    "file": "caramella-compact.png",
+    "theme": "caramella",
+    "state": "compact",
+    "window": "960x640",
+    "captured": "2026-11-17T20:42:37.868Z"
+  },
+  {
+    "file": "caramella-compact-details.png",
+    "theme": "caramella",
+    "state": "compact-details",
+    "window": "960x640",
+    "captured": "2026-11-17T20:42:40.104Z"
+  },
+  {
+    "file": "caramella-add-dialog.png",
+    "theme": "caramella",
+    "state": "add-dialog",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:42.481Z"
+  },
+  {
+    "file": "caramella-settings-general.png",
+    "theme": "caramella",
+    "state": "settings-general",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:44.759Z"
+  },
+  {
+    "file": "caramella-settings-torrents.png",
+    "theme": "caramella",
+    "state": "settings-torrents",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:47.034Z"
+  },
+  {
+    "file": "caramella-settings-about.png",
+    "theme": "caramella",
+    "state": "settings-about",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:49.303Z"
+  },
+  {
+    "file": "caramella-details-files.png",
+    "theme": "caramella",
+    "state": "details-files",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:51.562Z"
+  },
+  {
+    "file": "caramella-details-peers.png",
+    "theme": "caramella",
+    "state": "details-peers",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:53.798Z"
+  },
+  {
+    "file": "caramella-waiting-selected.png",
+    "theme": "caramella",
+    "state": "waiting-selected",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:56.073Z"
+  },
+  {
+    "file": "caramella-failed-selected.png",
+    "theme": "caramella",
+    "state": "failed-selected",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:42:58.325Z"
+  },
+  {
+    "file": "caramella-stage-hidden.png",
+    "theme": "caramella",
+    "state": "stage-hidden",
+    "window": "1280x800",
+    "captured": "2026-11-17T20:43:00.547Z"
+  },
+  {
+    "file": "caramella-wide.png",
+    "theme": "caramella",
+    "state": "wide",
+    "window": "1920x1080",
+    "captured": "2026-11-17T20:43:02.891Z"
+  }
+]

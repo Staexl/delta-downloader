@@ -1,0 +1,128 @@
+#ifndef DELTA_H
+#define DELTA_H
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+#include <windows.h>
+#include <stdint.h>
+#define DD_VERSION_TEXT "2.0.0"
+#define DD_MAX_JOBS 256
+#define DD_MAX_SEGMENTS 8
+#define DD_URL_LEN 4096
+#define DD_PATH_LEN 1024
+#define DD_NAME_LEN 260
+#define DD_ERROR_LEN 512
+#define DD_PROXY_LEN 512
+#define DD_HASH_LEN 65
+#define DD_ETAG_LEN 512
+#define DD_MODIFIED_LEN 128
+#define DD_MIRRORS_LEN 2048
+#define DD_DETAIL_LEN 160
+#define DD_THEME_LEN 24
+
+/* DD_WAITING: the source is unreachable; the job retries by itself (see retry_at).
+ * DD_SEEDING: a finished torrent that is still uploading. */
+typedef enum { DD_QUEUED, DD_CONNECTING, DD_DOWNLOADING, DD_PAUSED, DD_COMPLETED, DD_ERROR, DD_WAITING, DD_SEEDING } DDStatus;
+typedef enum { DD_KIND_HTTP, DD_KIND_TORRENT } DDKind;
+
+typedef struct {
+    /* ---- layout shared with state version 4; do not reorder ---- */
+    uint32_t id;
+    wchar_t url[DD_URL_LEN], path[DD_PATH_LEN], name[DD_NAME_LEN];
+    wchar_t error[DD_ERROR_LEN], category[32];
+    DDStatus status;
+    uint64_t total, downloaded, segment_done[DD_MAX_SEGMENTS], segment_size[DD_MAX_SEGMENTS];
+    double speed;
+    int connections, resumable;
+    uint64_t added;
+    wchar_t expected_hash[DD_HASH_LEN];
+    int requested_connections, hash_verified;
+    /* ---- added in state version 5 ---- */
+    int kind;                           /* DDKind */
+    int retries;                        /* automatic retry rounds since the last received byte */
+    uint64_t retry_at;                  /* GetTickCount64 time of the next automatic retry (DD_WAITING) */
+    wchar_t mirrors[DD_MIRRORS_LEN];    /* alternate source URLs, one per line */
+    int mirror_index;                   /* 0 = url, n = the nth mirror is the active source */
+    wchar_t detail[DD_DETAIL_LEN];      /* short live sub-status, e.g. "Retrying in 12 s" */
+    uint64_t uploaded;                  /* torrents: payload bytes sent */
+    double upload_speed;
+    int peers, seeds;                   /* torrents: connected peers / seeds */
+    unsigned char info_hash[20];
+    int file_count;                     /* torrents: files in the torrent (0 until metadata is known) */
+} DDJob;
+
+typedef struct {
+    /* ---- layout shared with state version 4 ---- */
+    wchar_t download_dir[DD_PATH_LEN];
+    int max_parallel, connections, speed_limit_kbps;
+    int schedule_enabled, schedule_start_minute, schedule_end_minute;
+    wchar_t proxy[DD_PROXY_LEN];
+    int clipboard_monitor;
+    /* ---- added in state version 5 ---- */
+    int auto_retry;                     /* keep retrying when a server stops answering */
+    int retry_limit_minutes;            /* give up after this long without progress; 0 = never */
+    int resume_on_start;                /* continue unfinished downloads when the app starts */
+    int upload_limit_kbps;              /* torrents; 0 = unlimited */
+    int torrent_port;                   /* incoming peer port */
+    int torrent_incoming;               /* accept incoming peer connections */
+    int torrent_max_peers;              /* per torrent */
+    int seed_ratio_percent;             /* 0 = stop when complete, <0 = seed until paused */
+    wchar_t theme[DD_THEME_LEN];        /* interface theme id: "midnight" or "caramella" */
+} DDSettings;
+
+typedef struct {
+    int connections;
+    wchar_t expected_hash[DD_HASH_LEN];
+    const wchar_t *mirrors;             /* optional, one URL per line */
+} DDAddOptions;
+
+int dd_init(const wchar_t *state_dir);
+void dd_shutdown(void);
+int dd_add(const wchar_t *url, const wchar_t *destination, int start_now, wchar_t *error, size_t error_count);
+int dd_add_ex(const wchar_t *url, const wchar_t *destination, int start_now, const DDAddOptions *options, wchar_t *error, size_t error_count);
+void dd_start(uint32_t id);
+void dd_pause(uint32_t id);
+/* Removes the job and the partial data of an unfinished transfer. Completed files are always kept. */
+void dd_remove(uint32_t id);
+void dd_start_all(void);
+void dd_pause_all(void);
+int dd_snapshot(DDJob *out, int capacity);
+/* Cheap totals for the taskbar button and completion alerts. */
+typedef struct {
+    int active, waiting, completed, failed, unknown_size;
+    uint64_t active_total, active_done;
+} DDCounts;
+void dd_get_counts(DDCounts *out);
+int dd_get_job(uint32_t id, DDJob *out);
+void dd_get_settings(DDSettings *out);
+void dd_set_settings(const DDSettings *settings);
+int dd_proxy_valid(const wchar_t *proxy);
+void dd_tick(void);
+void dd_save(void);
+const wchar_t *dd_status_name(DDStatus status);
+void dd_format_bytes(uint64_t value, wchar_t *out, size_t count);
+
+/* Replace the source address of an unfinished HTTP job (expired or moved link). Partial data is
+ * kept when the new source reports the same size. Returns 1 on success. */
+int dd_set_url(uint32_t id, const wchar_t *url, wchar_t *error, size_t error_count);
+/* Replace the list of alternate sources (one URL per line). Returns 1 on success. */
+int dd_set_mirrors(uint32_t id, const wchar_t *mirrors, wchar_t *error, size_t error_count);
+
+/* ---- torrents (engine_torrent.c) ---- */
+struct TorFileInfo;
+struct TorPeerInfo;
+struct TorTrackerInfo;
+/* Adds a torrent from .torrent bytes or a magnet URI. skip lists file indexes that must not be
+ * downloaded. Returns the new job id, or 0 with a message in error. */
+int dd_add_torrent(const unsigned char *torrent, size_t size, const wchar_t *magnet, const wchar_t *directory,
+    int start_now, const int *skip, int skip_count, wchar_t *error, size_t error_count);
+int dd_torrent_files(uint32_t id, void *files, int capacity);       /* TorFileInfo[] */
+int dd_torrent_peers(uint32_t id, void *peers, int capacity);       /* TorPeerInfo[] */
+int dd_torrent_trackers(uint32_t id, void *trackers, int capacity); /* TorTrackerInfo[] */
+int dd_torrent_piece_map(uint32_t id, unsigned char *cells, int capacity);
+int dd_torrent_set_wanted(uint32_t id, int file_index, int wanted);
+
+#endif

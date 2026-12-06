@@ -1,3 +1,23 @@
+# Delta Downloader 2.1.0 (6 December 2026)
+
+Browser grabbers. Same requirements as 2.0.0. Optional, for video pages: yt-dlp and ffmpeg (`winget install yt-dlp.yt-dlp`, `winget install Gyan.FFmpeg`), and Deno or Node.js for signed-in YouTube downloads. Comes with browser extension 1.2.0.
+
+Download catching: downloads started in Chrome or Edge go to Delta with the page's cookies, referrer and user agent. A download Delta refuses goes back to the browser. Alt-click or the switch in the extension's toolbar window keeps a download in the browser; form (POST), `blob:` and incognito downloads always stay there.
+
+Cookies and names: browser cookies are sent only where a browser would send them (host, domain, path, Secure, expiry), on every request and every redirect hop, which Delta follows itself for these downloads. They are kept per download in `requests\job-<id>.json` in the state folder. File names come from the browser, or from the final address after a redirect; a name that is taken becomes "name (2).ext".
+
+Video grabbing: the extension lists the media a page loads, shows a Download button over videos and adds "Download this video" and "Download the video on this page" to the right-click menu. Direct files download as before. HLS streams (`.m3u8`, plain, AES-128 or fMP4) are saved by Delta itself, segment by segment, and resume after a pause. Video pages (YouTube and similar) and streams that keep their sound separately go to yt-dlp, with ffmpeg joining video and sound. Delta passes Deno or Node.js to yt-dlp when one is installed; without one it leaves the browser's cookies out for YouTube, so public videos still download.
+
+Magnets and torrents: magnet links clicked in the browser and `.torrent` downloads go to Delta.
+
+Interface: rows and details for stream and video-page jobs (segments, merging), Settings > Browser and video (tool status with the winget commands to copy), and a "Video page (yt-dlp)" choice in the Add dialog.
+
+Browser connection: native messaging protocol 2 (cookies, referrer, kind, a status ping); links and cookies never appear on a command line; the 2.0 extension's protocol still works. Chrome 158 and later need the host registered machine-wide for an unpacked extension: `install-browser.ps1 -MachineWide` as administrator (see `docs\BROWSER_SETUP.md`).
+
+Not supported: live streams, DRM-protected streams (SAMPLE-AES), DASH without yt-dlp. Known limit: exporting and importing the list turns stream and video-page jobs into plain links.
+
+Tested: every 2.0 suite, plus the native-messaging validator (283 checks), browser requests (18 cases), HLS and yt-dlp units (360 and 111 checks), streams through the engine (95 checks, 105 with the real yt-dlp and ffmpeg), the extension in a separate Chrome 158 (78 of 79, the last a test-environment limit), and a YouTube page video end to end in a real Chrome profile.
+
 # Delta Downloader 2.0.0 (17 November 2026)
 
 Windows 10 or 11, 64-bit, with the Microsoft Edge WebView2 Runtime (Windows 11 includes it; Windows 10 without it is untested). One portable executable with the interface and the WebView2 loader embedded. It replaces 1.3.0.

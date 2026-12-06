@@ -1,7 +1,9 @@
 """Web download cases: start-up, the Add dialog, pause/resume/remove, outages, mirrors, link changes."""
 import math
+import re
 import subprocess
 import time
+from pathlib import Path
 
 from context import (MIB, CaseFailure, add_through_dialog, make_payload, menu_item, open_add_dialog,
                      open_row_menu, range_starts, row_button, sha256, sha256_file, wait_parts, wait_status)
@@ -10,6 +12,9 @@ from ui import CTRL
 import win32
 
 FAST_PATIENCE = {"DELTA_STALL_PATIENCE_MS": "3000"}
+# The version the app under test should show: read from the source, so a version bump never breaks the suite.
+VERSION = re.search(r'#define DD_VERSION_TEXT "([^"]+)"',
+                    (Path(__file__).resolve().parents[2] / "src" / "delta.h").read_text(encoding="utf-8")).group(1)
 
 
 def percent_value(text):
@@ -90,7 +95,7 @@ def startup(ctx):
     ui.click('#settings-nav [data-pane="About"]')
     ui.wait("document.querySelector('#settings-panes [data-pane=\"About\"]').classList.contains('on')", what="the About pane")
     heading = ui.text('#settings-panes [data-pane="About"] h3')
-    ctx.check(heading == "Delta Downloader 2.0.0", "About shows %r" % heading)
+    ctx.check(heading == "Delta Downloader " + VERSION, "About shows %r" % heading)
     ui.click("#dlg-settings .sheet-head [data-close]")
     ui.wait("!document.querySelector('#dlg-settings').open", what="Settings to close")
     shot = ctx.screenshot(ui, "startup")
@@ -117,9 +122,9 @@ def startup(ctx):
     ctx.check((app.state / "window.dat").exists() and (app.state / "downloads.bin").exists(), "closing saved window.dat and downloads.bin")
     version = subprocess.run([str(app.exe), "--version"], capture_output=True, timeout=20)
     printed = version.stdout.decode("utf-8", "replace").strip()
-    ctx.check("2.0.0" in printed, "--version prints %r" % printed)
-    return "window %dx%d at %d dpi, interface ready %.1f s after launch, no console errors, empty list and stage, About shows 2.0.0, closed cleanly in %.1f s" % (
-        width, height, dpi, ready_in, closed_in)
+    ctx.check(VERSION in printed, "--version prints %r" % printed)
+    return "window %dx%d at %d dpi, interface ready %.1f s after launch, no console errors, empty list and stage, About shows %s, closed cleanly in %.1f s" % (
+        width, height, dpi, ready_in, VERSION, closed_in)
 
 
 # ---------------------------------------------------------------- 2. the Add dialog

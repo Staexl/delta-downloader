@@ -7,6 +7,7 @@
 #include "features.h"
 #include "json.h"
 #include "torrent/torrent.h"
+#include "ytdlp.h"
 #include <commdlg.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -19,6 +20,8 @@
 #define MAX_LISTED_FILES 4000
 #define MAX_LISTED_PEERS 120
 #define PIECE_CELLS 240
+/* A page video without yt-dlp (the host's needs-tool reply says the same). */
+#define NEEDS_YTDLP L"Video pages need yt-dlp. Install it with: winget install yt-dlp.yt-dlp"
 
 static DDJob *g_snapshot;                 /* reused buffer; the bridge only runs on the UI thread */
 static wchar_t g_own_clipboard[DD_URL_LEN];
@@ -36,6 +39,12 @@ static const wchar_t *status_id(DDStatus status) {
 }
 
 static int is_magnet(const wchar_t *text) { return text && !_wcsnicmp(text, L"magnet:?", 8); }
+
+static const wchar_t *kind_id(int kind) {
+    return kind == DD_KIND_TORRENT ? L"torrent" : kind == DD_KIND_HLS ? L"hls" : kind == DD_KIND_MEDIA ? L"media" : L"http";
+}
+
+static int stream_job(int kind) { return kind == DD_KIND_HLS || kind == DD_KIND_MEDIA; }
 
 static int is_web_link(const wchar_t *text) {
     return text && (!_wcsnicmp(text, L"http://", 7) || !_wcsnicmp(text, L"https://", 8));
@@ -206,7 +215,7 @@ static void write_settings(JsonOut *out) {
 static void write_job(JsonOut *out, const DDJob *job, ULONGLONG now) {
     jo_begin_object(out);
     jo_kint(out, L"id", job->id);
-    jo_kstring(out, L"kind", job->kind == DD_KIND_TORRENT ? L"torrent" : L"http");
+    jo_kstring(out, L"kind", kind_id(job->kind));
     jo_kstring(out, L"name", job->name);
     jo_kstring(out, L"url", job->url);
     jo_kstring(out, L"path", job->path);
@@ -227,6 +236,19 @@ static void write_job(JsonOut *out, const DDJob *job, ULONGLONG now) {
     jo_kbool(out, L"hashVerified", job->hash_verified);
     jo_kint(out, L"mirrors", count_lines(job->mirrors));
     jo_kint(out, L"mirrorIndex", job->mirror_index);
+    if (stream_job(job->kind)) {
+        wchar_t page[DD_URL_LEN];
+        dd_job_page(job->id, page, DD_URL_LEN);
+        jo_kstring(out, L"page", page);
+        if (job->kind == DD_KIND_HLS) {
+            /* HLS jobs keep their segment counts in the first segment slot (delta.h). */
+            jo_key(out, L"segments");
+            jo_begin_object(out);
+            jo_ku64(out, L"done", job->segment_done[0]);
+            jo_ku64(out, L"total", job->segment_size[0]);
+            jo_end_object(out);
+        } else jo_kstring(out, L"tool", L"yt-dlp");
+    }
     if (job->kind == DD_KIND_TORRENT) {
         jo_ku64(out, L"uploaded", job->uploaded);
         jo_knumber(out, L"upSpeed", job->upload_speed);
@@ -264,6 +286,8 @@ static int command_detail(const JsonValue *request, JsonOut *out, wchar_t *error
     if (!dd_get_job(id, &job)) { copy(error, DD_ERROR_LEN, L"That download is no longer in the list."); return 0; }
     jo_kint(out, L"job", job.id);
     jo_kstring(out, L"expectedHash", job.expected_hash);
+    /* Streams have no connection lanes, files or peers. */
+    if (stream_job(job.kind)) return 1;
     if (job.kind == DD_KIND_HTTP) {
         jo_key(out, L"segments");
         jo_begin_array(out);
@@ -354,10 +378,8 @@ int bridge_add_text(const wchar_t *text, wchar_t *error, size_t error_count) {
     return id > 0 ? id : 0;
 }
 
-int bridge_external_add(HWND window, const wchar_t *text) {
-    (void)window;
-    wchar_t error[DD_ERROR_LEN];
-    int id = bridge_add_text(text, error, DD_ERROR_LEN);
+/* Tells the page about a download that arrived from outside (toast + select). */
+static void post_external(int id, const wchar_t *error) {
     JsonOut out;
     jo_init(&out);
     jo_begin_object(&out);
@@ -367,7 +389,130 @@ int bridge_external_add(HWND window, const wchar_t *text) {
     jo_kstring(&out, L"error", error);
     jo_end_object(&out);
     host_post_event(jo_take(&out));
+}
+
+int bridge_external_add(HWND window, const wchar_t *text) {
+    (void)window;
+    wchar_t error[DD_ERROR_LEN];
+    int id = bridge_add_text(text, error, DD_ERROR_LEN);
+    post_external(id, error);
     return id > 0;
+}
+
+/* A stream job: kind DD_KIND_HLS (native) or DD_KIND_MEDIA (yt-dlp, which must be installed). */
+static int add_stream(const wchar_t *url, int kind, const wchar_t *directory, int start, const DDAddOptions *options,
+        int *job, wchar_t *error, size_t error_count) {
+    wchar_t tool[DD_PATH_LEN];
+    *job = 0;
+    if (kind == DD_KIND_MEDIA && !ytdlp_find(YT_TOOL_YTDLP, tool, DD_PATH_LEN)) {
+        copy(error, error_count, NEEDS_YTDLP);
+        return DD_REQUEST_NEEDS_TOOL;
+    }
+    *job = dd_add_stream(url, kind, directory, start, options, error, error_count);
+    return *job > 0 ? DD_REQUEST_ADDED : DD_REQUEST_REFUSED;
+}
+
+/* Browser stream requests (docs\GRABBERS_2.1.md section 4): kind "hls" is saved natively, kind "page" by yt-dlp. */
+int bridge_add_stream(const DDRequest *request, int *job, wchar_t *error, size_t error_count) {
+    DDAddOptions options;
+    request_add_options(request, &options);
+    int kind = request->kind == DD_REQUEST_PAGE ? DD_KIND_MEDIA : DD_KIND_HLS;
+    /* A page video is its own page; a stream playlist was found on the page that referred to it. */
+    options.page = kind == DD_KIND_MEDIA ? request->url : request->referrer;
+    return add_stream(request->url, kind, NULL, 1, &options, job, error, error_count);
+}
+
+int bridge_external_request(HWND window, const wchar_t *json) {
+    (void)window;
+    DDRequest request;
+    /* The host validated it already; any other process could have sent it, so the same rules run again. */
+    if (!request_parse(json, &request)) return DD_REQUEST_INVALID;
+    if (request.action != DD_ACTION_ADD) { request_free(&request); return DD_REQUEST_INVALID; }
+    wchar_t error[DD_ERROR_LEN] = L"";
+    int id = 0, outcome;
+    if (request.kind == DD_REQUEST_HLS || request.kind == DD_REQUEST_PAGE) {
+        outcome = bridge_add_stream(&request, &id, error, DD_ERROR_LEN);
+    } else {
+        if (request.kind == DD_REQUEST_TORRENT_FILE) {
+            size_t size = 0;
+            unsigned char *data = read_file(request.url, &size, MAX_TORRENT_FILE);
+            if (data) id = dd_add_torrent(data, size, NULL, NULL, 1, NULL, 0, error, DD_ERROR_LEN);
+            else copy(error, DD_ERROR_LEN, L"The torrent file could not be read.");
+            free(data);
+        } else if (is_magnet(request.url)) {
+            id = add_magnet(request.url, NULL, 1, error);
+        } else {
+            /* Protocol 1 adds exactly as 2.0 did; protocol 2 carries the browser's options. */
+            DDAddOptions options;
+            request_add_options(&request, &options);
+            id = dd_add_ex(request.url, NULL, 1, request.version >= 2 ? &options : NULL, error, DD_ERROR_LEN);
+        }
+        outcome = id > 0 ? DD_REQUEST_ADDED : DD_REQUEST_REFUSED;
+    }
+    if (outcome != DD_REQUEST_ADDED && !error[0]) copy(error, DD_ERROR_LEN, L"Delta could not add this download.");
+    post_external(outcome == DD_REQUEST_ADDED ? id : 0, error);
+    request_free(&request);
+    return outcome;
+}
+
+/* The Add dialog's stream playlists and video pages: {url, kind: "hls"|"media", title?, dir?, start?}. */
+static int command_add_stream(const JsonValue *request, JsonOut *out, wchar_t *error) {
+    const wchar_t *url = json_text(request, L"url", L""), *kind_text = json_text(request, L"kind", L"");
+    int kind = !wcscmp(kind_text, L"hls") ? DD_KIND_HLS : !wcscmp(kind_text, L"media") ? DD_KIND_MEDIA : -1;
+    if (kind < 0) { copy(error, DD_ERROR_LEN, L"Choose a stream playlist or a video page."); return 0; }
+    DDAddOptions options;
+    ZeroMemory(&options, sizeof(options));
+    wchar_t title[301];
+    copy(title, 301, json_text(request, L"title", L""));
+    if (title[0]) options.title = title;
+    if (kind == DD_KIND_MEDIA && is_web_link(url)) options.page = url;
+    int job;
+    if (add_stream(url, kind, json_text(request, L"dir", L""), json_flag(request, L"start", 1), &options, &job, error, DD_ERROR_LEN) != DD_REQUEST_ADDED) return 0;
+    jo_kint(out, L"job", job);
+    return 1;
+}
+
+/* getTools: {"ytdlp":{"found","path","version"},"ffmpeg":{"found","path"}}. */
+static void write_tools(JsonOut *out, const YtTools *tools) {
+    jo_key(out, L"ytdlp");
+    jo_begin_object(out);
+    jo_kbool(out, L"found", tools->ytdlp_found);
+    jo_kstring(out, L"path", tools->ytdlp_path);
+    jo_kstring(out, L"version", tools->ytdlp_version);
+    jo_end_object(out);
+    jo_key(out, L"ffmpeg");
+    jo_begin_object(out);
+    jo_kbool(out, L"found", tools->ffmpeg_found);
+    jo_kstring(out, L"path", tools->ffmpeg_path);
+    jo_end_object(out);
+}
+
+/* The first `yt-dlp --version` can take seconds (the program unpacks itself), so getTools is answered from this
+ * thread with the request's id; the page matches replies by id. */
+static DWORD WINAPI tools_worker(void *argument) {
+    long long id = *(long long *)argument;
+    free(argument);
+    YtTools tools;
+    ytdlp_tools(&tools, 1);
+    JsonOut out;
+    jo_init(&out);
+    jo_begin_object(&out);
+    jo_kint(&out, L"id", id);
+    jo_kbool(&out, L"ok", 1);
+    write_tools(&out, &tools);
+    jo_end_object(&out);
+    host_post_event(jo_take(&out));
+    return 0;
+}
+
+static int answer_tools_later(long long id) {
+    long long *argument = malloc(sizeof(*argument));
+    if (!argument) return 0;
+    *argument = id;
+    HANDLE thread = CreateThread(NULL, 0, tools_worker, argument, 0, NULL);
+    if (!thread) { free(argument); return 0; }
+    CloseHandle(thread);
+    return 1;
 }
 
 static int command_add(const JsonValue *request, JsonOut *out, wchar_t *error) {
@@ -597,6 +742,14 @@ static int dispatch(HWND window, const wchar_t *command, const JsonValue *reques
         return 1;
     }
     if (!wcscmp(command, L"add")) return command_add(request, out, error);
+    if (!wcscmp(command, L"addStream")) return command_add_stream(request, out, error);
+    if (!wcscmp(command, L"getTools")) {
+        /* Lookups only (the version from the cache): used when the answer cannot come from a worker thread. */
+        YtTools tools;
+        ytdlp_tools(&tools, 0);
+        write_tools(out, &tools);
+        return 1;
+    }
     if (!wcscmp(command, L"inspectTorrent")) return command_inspect_torrent(request, out, error);
     if (!wcscmp(command, L"addTorrent")) return command_add_torrent(request, out, error);
     if (!wcscmp(command, L"start")) return for_each_job(request, dd_start);
@@ -673,6 +826,10 @@ wchar_t *bridge_handle(HWND window, const wchar_t *request) {
     JsonValue *root = json_parse(request);
     if (!root || root->type != JSON_OBJECT) { json_free(root); return NULL; }
     const wchar_t *command = json_text(root, L"cmd", L"");
+    if (!wcscmp(command, L"getTools") && answer_tools_later((long long)json_number(root, L"id", 0))) {
+        json_free(root);
+        return NULL;
+    }
     wchar_t error[DD_ERROR_LEN] = L"";
     JsonOut out;
     jo_init(&out);

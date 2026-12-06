@@ -60,6 +60,8 @@ FORM: stage plus ledger, inherited from the owner's approved Nocturne and Pop Co
     <symbol id="i-play-all" viewBox="0 0 24 24"><path d="M5.500 6v12L12 12zM12.500 6v12L19 12z" fill="currentColor" stroke-linejoin="round"/></symbol>
     <symbol id="i-pause-all" viewBox="0 0 24 24"><rect x="4.200" y="5" width="3" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="9.200" y="5" width="3" height="14" rx="1" fill="currentColor" stroke="none"/><path d="M16 6.500v11M19.500 6.500v11" stroke-width="2.500"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3.500 7 2.900v5.300c0 4-2.900 7-7 8.800-4.100-1.800-7-4.800-7-8.800V6.400z"/><path d="m9 12 2.200 2.200L15.200 10.200"/></symbol>
+    <symbol id="i-stream" viewBox="0 0 24 24"><path d="M4 8.5h4.500M4 12h7.500M4 15.500h4.500"/><path d="M12.500 7.600v8.800a.500.500 0 0 0 .800.400l6.200-4.400a.500.500 0 0 0 0-.800l-6.200-4.400a.500.500 0 0 0-.800.400z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3.500" y="5.500" width="17" height="13" rx="2.400"/><path d="M10.200 9.600v4.800a.400.400 0 0 0 .600.300l3.800-2.400a.400.400 0 0 0 0-.700l-3.800-2.400a.400.400 0 0 0-.600.400z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.500h7l4 4V20a.500.500 0 0 1-.500.500h-10.500a.500.500 0 0 1-.500-.500V4a.500.500 0 0 1 .500-.500zM14 3.500v4h4"/></symbol>
   </defs>
 </svg>
@@ -175,6 +177,14 @@ FORM: stage plus ledger, inherited from the owner's approved Nocturne and Pop Co
         </div>
       </div>
       <div class="torrent-card" id="add-torrent" hidden></div>
+      <div class="field" id="add-kind-field" hidden>
+        <span class="label" id="add-kind-label">This link is</span>
+        <div class="choice" role="radiogroup" aria-label="Kind of link" id="add-kind-choice">
+          <label><input type="radio" name="add-kind" value="file" checked><span><b>A file</b><i>Download what this address serves</i></span></label>
+          <label><input type="radio" name="add-kind" value="media"><span><b>Video page (yt-dlp)</b><i>Save the video shown on that page</i></span></label>
+        </div>
+        <span class="hint" id="add-kind-hint" hidden>Delta saves the playlist's segments by itself and joins them into one file.</span>
+      </div>
       <div class="field">
         <label for="add-dir">Save to</label>
         <div class="field-row">
@@ -183,7 +193,7 @@ FORM: stage plus ledger, inherited from the owner's approved Nocturne and Pop Co
         </div>
       </div>
       <div class="field" id="add-name-field">
-        <label for="add-name">File name <span class="optional">optional</span></label>
+        <label for="add-name"><span id="add-name-label">File name</span> <span class="optional">optional</span></label>
         <input id="add-name" type="text" spellcheck="false" autocomplete="off" placeholder="Keep the name the server suggests">
       </div>
       <details class="more" id="add-more">
@@ -210,6 +220,7 @@ FORM: stage plus ledger, inherited from the owner's approved Nocturne and Pop Co
         </div>
       </details>
       <p class="form-error" id="add-error" role="alert" hidden></p>
+      <div class="field-row" id="add-tools-row" hidden><button class="btn subtle" type="button" id="add-open-tools">Open Browser and video settings</button></div>
     </div>
     <footer class="sheet-foot">
       <button class="btn subtle" type="button" id="add-paused">Add paused</button>
@@ -337,6 +348,18 @@ FORM: stage plus ledger, inherited from the owner's approved Nocturne and Pop Co
             <label for="set-proxy">HTTP proxy <span class="optional">host:port</span></label>
             <input id="set-proxy" type="text" spellcheck="false" placeholder="Empty: use the Windows proxy settings">
             <span class="hint">Applies to web downloads. Torrent peers connect directly.</span>
+          </div>
+        </section>
+        <section data-pane="Browser and video">
+          <div class="field">
+            <span class="label">Video tools</span>
+            <p class="hint">Delta saves direct files and stream playlists (.m3u8) by itself. Video pages such as YouTube are handed to yt-dlp, with ffmpeg joining video and sound.</p>
+            <div class="tools" id="tools-box" aria-live="polite"></div>
+            <div class="field-row"><button class="btn subtle" type="button" id="tools-check">Check again</button></div>
+          </div>
+          <div class="field">
+            <span class="label">Catching browser downloads</span>
+            <p class="hint">Catching is switched on or off in the Delta extension's popup. Alt-click a link to let Chrome keep that one download.</p>
           </div>
         </section>
         <section data-pane="About">

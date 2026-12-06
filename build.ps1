@@ -2,10 +2,10 @@ param(
     [switch]$Debug,
     [switch]$Dev,        # do not embed the interface: the executable loads ui\ from the folder above it
     [switch]$Publish,    # also copy the result to submission\DeltaDownloader.exe (the previous one is kept in build\previous-release)
-    [string]$OutputPath = 'build/DeltaDownloader-2.0.0.exe',
+    [string]$OutputPath = 'build/DeltaDownloader-2.1.0.exe',
     [string]$WorkDir = 'build'   # intermediates and test harnesses go here; give parallel builds their own folder
 )
-# Builds Delta Downloader 2.0: the C engine (HTTP, mirrors, BitTorrent), the WebView2 host and,
+# Builds Delta Downloader 2.1: the C engine (HTTP, mirrors, BitTorrent, HLS streams, yt-dlp page videos), the WebView2 host and,
 # unless -Dev is given, the whole interface and WebView2Loader.dll embedded as resources, so the
 # result is one portable executable.
 $ErrorActionPreference = 'Stop'
@@ -47,13 +47,14 @@ try {
     if($LASTEXITCODE -ne 0) { throw 'Resource compilation failed' }
 
     $torrent = Get-ChildItem 'src/torrent/*.c' | ForEach-Object { $_.FullName }
-    & $compiler @flags @include '-mwindows' 'src/main.c' 'src/host.c' 'src/bridge.c' 'src/associations.c' 'src/json.c' 'src/engine.c' 'src/features.c' @torrent "$work/app.res" '-o' $OutputPath @engineLibs '-lcomctl32' '-lcomdlg32' '-luxtheme' '-lgdi32' '-ldwmapi' '-ladvapi32' '-liphlpapi' '-lm'
+    & $compiler @flags @include '-mwindows' 'src/main.c' 'src/host.c' 'src/bridge.c' 'src/associations.c' 'src/json.c' 'src/request.c' 'src/engine.c' 'src/hls.c' 'src/ytdlp.c' 'src/features.c' @torrent "$work/app.res" '-o' $OutputPath @engineLibs '-lcomctl32' '-lcomdlg32' '-luxtheme' '-lgdi32' '-ldwmapi' '-ladvapi32' '-liphlpapi' '-lm'
     if($LASTEXITCODE -ne 0) { throw 'Application compilation failed' }
     if($Dev) { Copy-Item $loader (Join-Path (Split-Path -Parent $OutputPath) 'WebView2Loader.dll') -Force }
 
-    # Engine-only harnesses leave the torrent module out.
+    # Engine-only harnesses leave the torrent module out. The engine reads saved browser options with
+    # json.c and checks them with request.c; stream jobs need hls.c and ytdlp.c.
     foreach($entry in @(@('tests/engine_harness.c',"$work/delta-cli.exe"),@('tests/configure_state.c',"$work/configure-state.exe"),@('tests/recovery_harness.c',"$work/delta-shell.exe"))) {
-        & $compiler @flags '-DDD_NO_TORRENT' $entry[0] 'src/engine.c' '-Isrc' '-o' $entry[1] @engineLibs
+        & $compiler @flags '-DDD_NO_TORRENT' $entry[0] 'src/engine.c' 'src/hls.c' 'src/ytdlp.c' 'src/request.c' 'src/json.c' '-Isrc' '-o' $entry[1] @engineLibs
         if($LASTEXITCODE -ne 0) { throw "Harness compilation failed: $($entry[0])" }
     }
 

@@ -1,4 +1,5 @@
 // Regenerates the interface screenshots from the mock engine, reproducibly.
+// Default output is build\grab-ui; evidence\release-2.0\ui is the frozen 2.0 record, pass --out to write there on purpose.
 //   node tests/capture_ui.mjs [--out <dir>] [--only <substring>] [--edge <path>]
 // Serves ui\ on 127.0.0.1 (port 0), drives headless Edge over DevTools with a fresh browser context per
 // capture (so no localStorage leaks between states), drives every state through the page's debug handle
@@ -14,7 +15,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const uiDir = path.resolve(here, '..', 'ui');
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; };
-const outDir = path.resolve(opt('out', path.join(here, '..', 'evidence', 'release-2.0', 'ui')));
+const outDir = path.resolve(opt('out', path.join(here, '..', 'build', 'grab-ui')));
 const only = opt('only', '');
 const EDGE = opt('edge', ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p)));
 fs.mkdirSync(outDir, { recursive: true });
@@ -70,6 +71,25 @@ const states = [
   { name: 'failed-selected', w: 1280, h: 800, run: '__delta.select(8);' },
   { name: 'stage-hidden', w: 1280, h: 800, ls: { 'delta-stage': 'off' } },
   { name: 'wide', w: 1920, h: 1080 },
+  // 2.1 stream jobs ("hls" native streams, "media" page videos via yt-dlp). hash only=streams keeps just those jobs.
+  { name: 'streams-main', w: 1280, h: 800, hash: 'only=streams' },
+  { name: 'streams-media', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(12);' },
+  { name: 'streams-merging', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(13);' },
+  { name: 'streams-waiting', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(14);' },
+  { name: 'streams-tool-missing', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(15);' },
+  { name: 'streams-completed', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(16);' },
+  { name: 'details-hls', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(11); __delta.inspectorTab("overview");' },
+  { name: 'details-media', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(12); __delta.inspectorTab("overview");' },
+  { name: 'details-media-error', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(15); __delta.inspectorTab("overview");' },
+  { name: 'compact-streams', w: 960, h: 640, hash: 'only=streams', run: '__delta.select(11);' },
+  { name: 'compact-streams-details', w: 960, h: 640, hash: 'only=streams', run: '__delta.select(13); __delta.inspectorTab("overview");' },
+  { name: 'streams-menu', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(12); __delta.openMenu(640, 360, [12]);' },
+  { name: 'settings-tools-found', w: 1280, h: 800, run: STILL + '__delta.openSettings("Browser and video");' },
+  { name: 'settings-tools-ytdlp-missing', w: 1280, h: 800, hash: 'tools=ytdlp', run: STILL + '__delta.openSettings("Browser and video");' },
+  { name: 'settings-tools-none', w: 1280, h: 800, hash: 'tools=none', run: STILL + '__delta.openSettings("Browser and video");' },
+  { name: 'add-dialog-video', w: 1280, h: 800, run: STILL + '__delta.openAdd({text:"https://www.youtube.com/watch?v=a8f3k29Lm0Q"}); document.querySelector("[name=add-kind][value=media]").click();' },
+  { name: 'add-dialog-playlist', w: 1280, h: 800, run: STILL + '__delta.openAdd({text:"https://stream.example.com/vod/keynote-2026/master.m3u8?token=abc"});' },
+  { name: 'add-dialog-needs-tool', w: 1280, h: 800, hash: 'tools=none', run: STILL + '__delta.openAdd({text:"https://www.youtube.com/watch?v=a8f3k29Lm0Q"}); document.querySelector("[name=add-kind][value=media]").click(); document.querySelector("#add-start").click(); await new Promise(r=>setTimeout(r,400));' },
 ];
 const themes = ['midnight', 'caramella'];
 const index = [];

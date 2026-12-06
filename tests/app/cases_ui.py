@@ -182,12 +182,17 @@ def keyboard(ctx):
     ui.key("n", CTRL)
     ui.wait("document.querySelector('#dlg-add').open", what="the Add dialog")
     ui.type(source.url("/kb/four.bin"))
-    ui.key("Tab")
-    ui.key("Tab")
+    # Tab to the folder box. Since 2.1 a single web link also shows the "This link is" choice on the way, so
+    # count the steps instead of assuming two.
+    tabs = 0
+    while ui.active() != "#add-dir in #dlg-add" and tabs < 6:
+        ui.key("Tab")
+        tabs += 1
+    ctx.check(ui.active() == "#add-dir in #dlg-add", "Tab reaches the folder box in %d steps (past the link-kind choice)" % tabs)
     ui.key("a", CTRL)
     ui.type(str(ctx.downloads))
-    ui.key("Tab", SHIFT)
-    ui.key("Tab", SHIFT)
+    for _ in range(tabs):
+        ui.key("Tab", SHIFT)
     ctx.check(ui.active() == "#add-links in #dlg-add", "Shift+Tab returns to the links box")
     source.kbps = 0
     ui.key("Enter", CTRL)

@@ -540,3 +540,16 @@ input:focus-visible, textarea:focus-visible, .select select:focus-visible { box-
   }
 }
 html[data-motion="reduced"] .bar > i { transition: none; }
+
+/* ---------------------------------------------------------------- video tools (Settings) */
+.tools { border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--panel); overflow: hidden; }
+.tool { display: grid; gap: 6px; padding: 12px 14px; }
+.tool + .tool { border-top: 1px solid var(--line); }
+.tool-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tool-head b { font-weight: 600; }
+.tool-head .state { font-size: 12.5px; }
+.tool-path { margin: 0; font: 11.5px/1.45 "Cascadia Mono", Consolas, monospace; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.tool-cmd { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.tool-cmd code { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); font: 11.5px/1.5 "Cascadia Mono", Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.tool-cmd .btn { height: 30px; padding: 0 12px; font-size: 12.5px; }
+.tool-cmd .btn .icon { width: 15px; height: 15px; }

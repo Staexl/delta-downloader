@@ -8,7 +8,7 @@
 #endif
 #include <windows.h>
 #include <stdint.h>
-#define DD_VERSION_TEXT "2.0.0"
+#define DD_VERSION_TEXT "2.1.0"
 #define DD_MAX_JOBS 256
 #define DD_MAX_SEGMENTS 8
 #define DD_URL_LEN 4096
@@ -26,7 +26,8 @@
 /* DD_WAITING: the source is unreachable; the job retries by itself (see retry_at).
  * DD_SEEDING: a finished torrent that is still uploading. */
 typedef enum { DD_QUEUED, DD_CONNECTING, DD_DOWNLOADING, DD_PAUSED, DD_COMPLETED, DD_ERROR, DD_WAITING, DD_SEEDING } DDStatus;
-typedef enum { DD_KIND_HTTP, DD_KIND_TORRENT } DDKind;
+/* DD_KIND_HLS: a stream playlist Delta saves itself; DD_KIND_MEDIA: a page video saved by yt-dlp. */
+typedef enum { DD_KIND_HTTP, DD_KIND_TORRENT, DD_KIND_HLS, DD_KIND_MEDIA } DDKind;
 
 typedef struct {
     /* ---- layout shared with state version 4; do not reorder ---- */
@@ -34,6 +35,9 @@ typedef struct {
     wchar_t url[DD_URL_LEN], path[DD_PATH_LEN], name[DD_NAME_LEN];
     wchar_t error[DD_ERROR_LEN], category[32];
     DDStatus status;
+    /* HTTP jobs: bytes per connection. HLS jobs use only index 0: segment_done[0] = segments saved,
+       segment_size[0] = segments in the playlist (0 until it was read); code for HTTP connections must
+       check the kind first. */
     uint64_t total, downloaded, segment_done[DD_MAX_SEGMENTS], segment_size[DD_MAX_SEGMENTS];
     double speed;
     int connections, resumable;
@@ -73,10 +77,26 @@ typedef struct {
     wchar_t theme[DD_THEME_LEN];        /* interface theme id: "midnight" or "caramella" */
 } DDSettings;
 
+/* A browser cookie as the extension sends it (chrome.cookies.Cookie). */
+typedef struct {
+    const wchar_t *name, *value, *domain, *path;
+    int secure, host_only, http_only;
+    double expires;                     /* Unix seconds; 0 = session cookie */
+} DDCookie;
+
 typedef struct {
     int connections;
     wchar_t expected_hash[DD_HASH_LEN];
     const wchar_t *mirrors;             /* optional, one URL per line */
+    /* ---- browser requests (2.1); all optional, NULL / 0 = none ---- */
+    const wchar_t *referrer;            /* sent as Referer on every request of the job */
+    const wchar_t *user_agent;          /* replaces Delta's own User-Agent for the job */
+    const wchar_t *filename;            /* the browser's name for the file; Content-Disposition does not replace it */
+    const wchar_t *title;               /* names stream outputs */
+    const wchar_t *page;                /* page the download came from (stream jobs) */
+    const DDCookie *cookies;            /* sent only where each one matches the request address */
+    int cookie_count;
+    int rename_if_exists;               /* take "name (2).ext" instead of refusing a destination in use */
 } DDAddOptions;
 
 int dd_init(const wchar_t *state_dir);
@@ -104,6 +124,15 @@ void dd_tick(void);
 void dd_save(void);
 const wchar_t *dd_status_name(DDStatus status);
 void dd_format_bytes(uint64_t value, wchar_t *out, size_t count);
+
+/* ---- streams (engine_hls.inc, engine_media.inc; docs\GRABBERS_2.1.md section 4) ---- */
+/* Adds an HLS stream (kind DD_KIND_HLS) or a page video for yt-dlp (DD_KIND_MEDIA) saved in directory (NULL or
+ * "" = the download folder). options may carry the browser's referrer, user agent, cookies, title (names the
+ * output) and page. Returns the job id, or 0 with a message in error. */
+int dd_add_stream(const wchar_t *url, int kind, const wchar_t *directory, int start_now, const DDAddOptions *options,
+    wchar_t *error, size_t error_count);
+/* The page a stream job came from ("" when unknown). Returns 0 when there is no such job. */
+int dd_job_page(uint32_t id, wchar_t *page, size_t count);
 
 /* Replace the source address of an unfinished HTTP job (expired or moved link). Partial data is
  * kept when the new source reports the same size. Returns 1 on success. */

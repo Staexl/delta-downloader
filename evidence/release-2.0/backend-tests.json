@@ -8,52 +8,52 @@
     {
       "name": "sha256-match-and-override",
       "result": "PASS",
-      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=2 requested=2 verified=1 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261117-225333\\sha256-match-and-override-state\\download.bin error="
+      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=2 requested=2 verified=1 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261206-022818\\sha256-match-and-override-state\\download.bin error="
     },
     {
       "name": "md5-match",
       "result": "PASS",
-      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=1 requested=1 verified=1 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261117-225333\\md5-match-state\\download.bin error="
+      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=1 requested=1 verified=1 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261206-022818\\md5-match-state\\download.bin error="
     },
     {
       "name": "global-connection-default",
       "result": "PASS",
-      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=6 requested=0 verified=0 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261117-225333\\global-connection-default-state\\download.bin error="
+      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=6 requested=0 verified=0 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261206-022818\\global-connection-default-state\\download.bin error="
     },
     {
       "name": "empty-sha256",
       "result": "PASS",
-      "details": "exit=0; sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; status=Completed connections=1 requested=0 verified=1 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261117-225333\\empty-sha256-state\\download.bin error="
+      "details": "exit=0; sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; status=Completed connections=1 requested=0 verified=1 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261206-022818\\empty-sha256-state\\download.bin error="
     },
     {
       "name": "options-survive-restart",
       "result": "PASS",
-      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=3 requested=3 verified=1 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261117-225333\\options-survive-restart-state\\download.bin error="
+      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=3 requested=3 verified=1 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261206-022818\\options-survive-restart-state\\download.bin error="
     },
     {
       "name": "server-utf8-filename",
       "result": "PASS",
-      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=2 requested=2 verified=0 name=? verified.zip path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261117-225333\\server-utf8-filename-state\\? verified.zip error="
+      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=2 requested=2 verified=0 name=? verified.zip path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261206-022818\\server-utf8-filename-state\\? verified.zip error="
     },
     {
       "name": "explicit-filename-preserved",
       "result": "PASS",
-      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=2 requested=2 verified=0 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261117-225333\\explicit-filename-preserved-state\\download.bin error="
+      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=2 requested=2 verified=0 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261206-022818\\explicit-filename-preserved-state\\download.bin error="
     },
     {
       "name": "server filename preserves existing destination",
       "result": "PASS",
-      "details": "status=Completed connections=2 requested=2 verified=0 name=cd path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261117-225333\\server-name-collision\\cd error="
+      "details": "status=Completed connections=2 requested=2 verified=0 name=cd path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261206-022818\\server-name-collision\\cd error="
     },
     {
       "name": "hash mismatch prevents final commit",
       "result": "PASS",
-      "details": "exit=1; final_exists=False; status=Error connections=2 requested=2 verified=0 name=must-not-exist.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261117-225333\\mismatch\\must-not-exist.bin error=Checksum mismatch. The downloaded file was not committed; check the expected hash and source."
+      "details": "exit=1; final_exists=False; status=Error connections=2 requested=2 verified=0 name=must-not-exist.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261206-022818\\mismatch\\must-not-exist.bin error=Checksum mismatch. The downloaded file was not committed; check the expected hash and source."
     },
     {
       "name": "explicit-http-proxy",
       "result": "PASS",
-      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=2 requested=2 verified=1 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261117-225333\\explicit-http-proxy-state\\download.bin error="
+      "details": "exit=0; sha256=cbd3183e77a5b3d357d0c24141cb0ad68a5bb3c1a06188bc78d29ca9b353e159; status=Completed connections=2 requested=2 verified=1 name=download.bin path=E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261206-022818\\explicit-http-proxy-state\\download.bin error="
     },
     {
       "name": "HTTP proxy receives absolute target requests",
@@ -76,6 +76,6 @@
       "details": "legacy_migration=0"
     }
   ],
-  "run_directory": "E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261117-225333",
+  "run_directory": "E:\\Ai\\delta-downloader\\tests\\runs\\review-backend-20261206-022818",
   "requests": 46
 }

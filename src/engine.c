@@ -2,6 +2,8 @@
 #define _WIN32_WINNT 0x0602
 #endif
 #include "delta.h"
+#include "json.h"
+#include "request.h"
 #include <winhttp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +14,9 @@
 #include <bcrypt.h>
 #include <stddef.h>
 
+#define DD_USER_AGENT L"DeltaDownloader/2.1"
+#define DD_MAX_REDIRECTS 10
+#define DD_REQUEST_FILE_MAX (4u * 1024u * 1024u)   /* a saved browser-options file larger than this is ignored */
 #define DD_STATE_VERSION 5
 #define DD_BUFFER_SIZE 65536
 #define DD_RETRIES 3
@@ -28,6 +33,19 @@
 #define DD_INDEX_SIZE 1024
 typedef struct InternalJob InternalJob;
 typedef struct { InternalJob *job; int index; } SegmentTask;
+/* Browser options of a job (docs\GRABBERS_2.1.md section 3), kept in <state>\requests\job-<id>.json. Set when the
+   job is added or loaded and never changed afterwards; freed only when the job's slot is cleared after its worker
+   ended, so workers read it without the lock. */
+typedef struct {
+    wchar_t *name, *value, *domain, *path;
+    int secure, host_only, http_only;
+    double expires;
+} JobCookie;
+typedef struct {
+    wchar_t *referrer, *user_agent, *title, *page;
+    JobCookie *cookies;
+    int cookie_count, rename_if_exists;
+} JobRequest;
 struct InternalJob {
     DDJob pub;
     HANDLE thread;
@@ -49,6 +67,8 @@ struct InternalJob {
     struct TorSession *tor;
     int tor_running;
     ULONGLONG tor_started_at;
+    /* --- browser requests: NULL for a job without options (it behaves exactly as in 2.0) --- */
+    JobRequest *request;
 };
 typedef struct { DDJob pub; int size_known; wchar_t etag[DD_ETAG_LEN], modified[DD_MODIFIED_LEN]; int validator_source; } DiskJob;
 /* State version 4 layouts (releases 1.2.0 to 1.3.0), kept for migration. */
@@ -107,6 +127,7 @@ typedef struct { HINTERNET connect, request; DWORD status; } HttpRequest;
 typedef struct {
     uint64_t total; int known, ranges; wchar_t etag[DD_ETAG_LEN], modified[DD_MODIFIED_LEN];
     wchar_t cd_name[DD_NAME_LEN];
+    wchar_t redirect_name[DD_NAME_LEN];  /* file name of the final address when a redirect led there and it has an extension */
 } Metadata;
 
 static HINTERNET g_session;
@@ -136,6 +157,11 @@ static void torrent_halt(InternalJob *job);
 static void torrent_discard(InternalJob *job, int delete_partial);
 static void torrent_shutdown_all(void);
 static void torrent_settings_changed(void);
+/* Stream jobs (HLS and page videos) are implemented in engine_media.inc and engine_hls.inc, included at the end. */
+static DWORD WINAPI stream_worker(void *argument);
+static void stream_dir(const InternalJob *job, wchar_t *out);
+static void stream_discard(InternalJob *job);
+static void stream_loaded(InternalJob *job);
 
 static void debug_event(const wchar_t *event, uint32_t id, DWORD code) {
     if (!g_debug) return;
@@ -147,6 +173,7 @@ static void debug_event(const wchar_t *event, uint32_t id, DWORD code) {
 static int hex_value(wchar_t c);
 static int valid_url(const wchar_t *url);
 static void sanitize_filename(wchar_t *name);
+static void url_filename(const wchar_t *url, wchar_t *name);
 static const wchar_t *category(const wchar_t *name);
 static int valid_hash(const wchar_t *hash) {
     size_t length = wcslen(hash);
@@ -234,6 +261,42 @@ static int destination_in_use(const wchar_t *path, const InternalJob *exclude) {
     }
     return 0;
 }
+/* "C:\x\name.ext" -> "C:\x\name (n).ext", keeping the file name within 255 characters. */
+static int numbered_path(const wchar_t *path, int number, wchar_t *out) {
+    const wchar_t *slash = wcsrchr(path, L'\\'), *other = wcsrchr(path, L'/');
+    if (other && (!slash || other > slash)) slash = other;
+    const wchar_t *file = slash ? slash + 1 : path, *dot = wcsrchr(file, L'.');
+    if (!dot || dot == file) dot = file + wcslen(file);
+    wchar_t suffix[16];
+    swprintf(suffix, 16, L" (%d)", number);
+    size_t folder = (size_t)(file - path), stem = (size_t)(dot - file), extra = wcslen(suffix), tail = wcslen(dot);
+    if (extra + tail >= 255) return 0;
+    if (stem + extra + tail > 255) stem = 255 - extra - tail;
+    if (stem && file[stem - 1] >= 0xD800 && file[stem - 1] <= 0xDBFF) --stem;   /* never split a surrogate pair */
+    if (folder + stem + extra + tail >= DD_PATH_LEN - 100) return 0;
+    swprintf(out, DD_PATH_LEN, L"%.*ls%ls%ls", (int)(folder + stem), path, suffix, dot);
+    return 1;
+}
+/* Whether path is free for job (no file there, no other download using it). With numbered set, the first free
+   "name (2).ext", "name (3).ext", ... replaces path instead of a refusal. Call with the engine lock held. */
+static int claim_destination(wchar_t *path, const InternalJob *job, int numbered) {
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES && !destination_in_use(path, job)) return 1;
+    wchar_t candidate[DD_PATH_LEN];
+    for (int number = 2; numbered && number < 1000; ++number) {
+        if (!numbered_path(path, number, candidate)) return 0;
+        if (GetFileAttributesW(candidate) == INVALID_FILE_ATTRIBUTES && !destination_in_use(candidate, job)) {
+            copy_text(path, DD_PATH_LEN, candidate);
+            return 1;
+        }
+    }
+    return 0;
+}
+static void set_destination(InternalJob *job, const wchar_t *path) {
+    const wchar_t *base = wcsrchr(path, L'\\');
+    copy_text(job->pub.path, DD_PATH_LEN, path);
+    copy_text(job->pub.name, DD_NAME_LEN, base ? base + 1 : path);
+    copy_text(job->pub.category, 32, category(job->pub.name));
+}
 static void part_path(const InternalJob *job, int index, wchar_t *out) {
     wchar_t name[80]; swprintf(name, 80, L"job-%lu.part-%d", (unsigned long)job->pub.id, index);
     join_path(out, DD_PATH_LEN, g_parts, name);
@@ -247,6 +310,14 @@ static uint64_t file_size(const wchar_t *path, int *exists) {
 static void delete_parts(InternalJob *job) {
     wchar_t path[DD_PATH_LEN];
     for (int i = 0; i < DD_MAX_SEGMENTS; ++i) { part_path(job, i, path); DeleteFileW(path); }
+}
+static int stream_kind(const InternalJob *job) {
+    return job->pub.kind == DD_KIND_HLS || job->pub.kind == DD_KIND_MEDIA;
+}
+/* Partial data of a job that is removed: HTTP part files, or a stream's parts\job-<id> folder. */
+static void delete_job_data(InternalJob *job) {
+    delete_parts(job);
+    if (stream_kind(job)) stream_discard(job);
 }
 static InternalJob *find_job(uint32_t id) {
     size_t slot = id % DD_INDEX_SIZE;
@@ -432,7 +503,197 @@ static int loopback_host(const wchar_t *host) {
     }
     return first == 127;
 }
-static int request_http(const wchar_t *url, const wchar_t *method, const wchar_t *headers, HttpRequest *req, DWORD *error, int attempt) {
+/* ---- browser options on the wire (docs\GRABBERS_2.1.md section 3) ----
+   Header values stay printable ASCII: WinHTTP converts wide header text with the ANSI code page, which changes
+   other characters and fails the whole request on characters that code page lacks. */
+static int printable_ascii(const wchar_t *text) {
+    for (; *text; ++text) if (*text < 0x20 || *text > 0x7E) return 0;
+    return 1;
+}
+static double unix_now(void) {
+    FILETIME now; GetSystemTimeAsFileTime(&now);
+    uint64_t ticks = ((uint64_t)now.dwHighDateTime << 32) | now.dwLowDateTime;
+    return ticks > 116444736000000000ULL ? (double)(ticks - 116444736000000000ULL) / 10000000.0 : 0;
+}
+static int ip_literal(const wchar_t *host) {
+    if (host[0] == L'[' || wcschr(host, L':')) return 1;
+    for (const wchar_t *c = host; *c; ++c) if ((*c < L'0' || *c > L'9') && *c != L'.') return 0;
+    return 1;
+}
+/* RFC 6265 section 5.4: does the cookie go with a request to host and path? */
+static int cookie_applies(const JobCookie *cookie, const wchar_t *host, const wchar_t *path, int https, double now) {
+    if (cookie->expires > 0 && cookie->expires <= now) return 0;
+    if (cookie->secure && !https) return 0;
+    const wchar_t *domain = cookie->domain[0] == L'.' ? cookie->domain + 1 : cookie->domain;
+    if (CompareStringOrdinal(host, -1, domain, -1, TRUE) != CSTR_EQUAL) {
+        /* A domain cookie also reaches subdomains, but an IP address never matches by suffix (section 5.1.3). */
+        size_t host_length = wcslen(host), domain_length = wcslen(domain);
+        if (cookie->host_only || ip_literal(host) || host_length <= domain_length + 1
+            || host[host_length - domain_length - 1] != L'.'
+            || CompareStringOrdinal(host + host_length - domain_length, -1, domain, -1, TRUE) != CSTR_EQUAL) return 0;
+    }
+    /* Path match, section 5.1.4. */
+    size_t length = wcslen(cookie->path);
+    if (wcsncmp(cookie->path, path, length)) return 0;
+    return !path[length] || cookie->path[length - 1] == L'/' || path[length] == L'/';
+}
+/* "Cookie: a=1; b=2\r\n" with the job's cookies that match url, longest paths first; *header is NULL when none
+   match. Returns 0 only when memory ran out. A cookie that is not printable ASCII is left out (see above). */
+static int cookie_header(const JobRequest *request, const wchar_t *url, wchar_t **header) {
+    *header = NULL;
+    if (!request || !request->cookie_count) return 1;
+    wchar_t host[DD_HOST_LEN], path[DD_URL_LEN];
+    URL_COMPONENTS parts; ZeroMemory(&parts, sizeof(parts)); parts.dwStructSize = sizeof(parts);
+    parts.lpszHostName = host; parts.dwHostNameLength = DD_HOST_LEN;
+    parts.dwUrlPathLength = (DWORD)-1; parts.dwExtraInfoLength = (DWORD)-1;
+    if (!WinHttpCrackUrl(url, 0, 0, &parts)) return 1;
+    host[parts.dwHostNameLength < DD_HOST_LEN ? parts.dwHostNameLength : DD_HOST_LEN - 1] = 0;
+    if (parts.dwUrlPathLength && parts.lpszUrlPath[0] == L'/' && parts.dwUrlPathLength < DD_URL_LEN) {
+        wmemcpy(path, parts.lpszUrlPath, parts.dwUrlPathLength); path[parts.dwUrlPathLength] = 0;
+    } else copy_text(path, DD_URL_LEN, L"/");
+    int https = parts.nScheme == INTERNET_SCHEME_HTTPS, *order = malloc(sizeof(int) * (size_t)request->cookie_count), matched = 0;
+    if (!order) return 0;
+    double now = unix_now();
+    size_t length = 16;
+    for (int i = 0; i < request->cookie_count; ++i) {
+        const JobCookie *cookie = &request->cookies[i];
+        if (!cookie_applies(cookie, host, path, https, now) || !printable_ascii(cookie->name) || !printable_ascii(cookie->value)) continue;
+        /* Longer paths first; cookies with equal paths keep the browser's order. */
+        int at = matched++;
+        while (at > 0 && wcslen(request->cookies[order[at - 1]].path) < wcslen(cookie->path)) { order[at] = order[at - 1]; --at; }
+        order[at] = i;
+        length += wcslen(cookie->name) + wcslen(cookie->value) + 3;
+    }
+    if (matched) {
+        *header = malloc(length * sizeof(wchar_t));
+        if (!*header) { free(order); return 0; }
+        wcscpy(*header, L"Cookie: ");
+        for (int i = 0; i < matched; ++i) {
+            if (i) wcscat(*header, L"; ");
+            wcscat(*header, request->cookies[order[i]].name);
+            wcscat(*header, L"=");
+            wcscat(*header, request->cookies[order[i]].value);
+        }
+        wcscat(*header, L"\r\n");
+    }
+    free(order);
+    return 1;
+}
+/* "Referer: ...\r\n", with anything outside printable ASCII percent-encoded as UTF-8 the way browsers send it. */
+static wchar_t *referer_header(const wchar_t *referrer) {
+    size_t length = wcslen(referrer), used = 9;
+    wchar_t *header = malloc((length * 9 + 16) * sizeof(wchar_t));
+    if (!header) return NULL;
+    wcscpy(header, L"Referer: ");
+    for (size_t i = 0; i < length; ++i) {
+        if (referrer[i] > 0x20 && referrer[i] < 0x7F) { header[used++] = referrer[i]; continue; }
+        int units = referrer[i] >= 0xD800 && referrer[i] <= 0xDBFF && referrer[i + 1] ? 2 : 1;
+        char bytes[8];
+        int count = WideCharToMultiByte(CP_UTF8, 0, referrer + i, units, bytes, (int)sizeof(bytes), NULL, NULL);
+        for (int k = 0; k < count; ++k) used += (size_t)swprintf(header + used, 4, L"%%%02X", (unsigned)(unsigned char)bytes[k]);
+        i += (size_t)units - 1;
+    }
+    wcscpy(header + used, L"\r\n");
+    return header;
+}
+/* The caller's headers plus the job's Referer and the cookies for this address (heap; NULL when memory ran out). */
+static wchar_t *browser_headers(const JobRequest *request, const wchar_t *url, const wchar_t *headers) {
+    wchar_t *referer = request->referrer ? referer_header(request->referrer) : NULL, *cookies = NULL, *all = NULL;
+    if ((!request->referrer || referer) && cookie_header(request, url, &cookies)) {
+        size_t length = (headers ? wcslen(headers) : 0) + (referer ? wcslen(referer) : 0) + (cookies ? wcslen(cookies) : 0);
+        all = malloc((length + 1) * sizeof(wchar_t));
+        if (all) {
+            all[0] = 0;
+            if (headers) wcscat(all, headers);
+            if (referer) wcscat(all, referer);
+            if (cookies) wcscat(all, cookies);
+        }
+    }
+    free(referer);
+    free(cookies);
+    return all;
+}
+/* Appends text to a DD_URL_LEN buffer. */
+static int append_text(wchar_t *out, size_t *used, const wchar_t *text, size_t length) {
+    if (*used + length >= DD_URL_LEN) return 0;
+    wmemcpy(out + *used, text, length);
+    *used += length;
+    out[*used] = 0;
+    return 1;
+}
+/* RFC 3986 section 5.2.4 for a path without query or fragment. */
+static int remove_dot_segments(const wchar_t *in, wchar_t *out) {
+    size_t used = 0;
+    out[0] = 0;
+    while (*in) {
+        if (!wcsncmp(in, L"../", 3)) in += 3;
+        else if (!wcsncmp(in, L"./", 2)) in += 2;
+        else if (!wcsncmp(in, L"/./", 3)) in += 2;
+        else if (!wcscmp(in, L"/.")) in = L"/";
+        else if (!wcsncmp(in, L"/../", 4) || !wcscmp(in, L"/..")) {
+            in = in[3] ? in + 3 : L"/";
+            wchar_t *slash = wcsrchr(out, L'/');
+            used = slash ? (size_t)(slash - out) : 0;
+            out[used] = 0;
+        } else if (!wcscmp(in, L".") || !wcscmp(in, L"..")) break;
+        else {
+            size_t segment = (*in == L'/') + wcscspn(in + (*in == L'/'), L"/");
+            if (!append_text(out, &used, in, segment)) return 0;
+            in += segment;
+        }
+    }
+    return 1;
+}
+/* Resolves a Location value against the address that answered with it (RFC 3986 section 5.2). */
+static int resolve_location(const wchar_t *base, const wchar_t *location, wchar_t *out) {
+    wchar_t reference[DD_URL_LEN], target[DD_URL_LEN], path[DD_URL_LEN], clean[DD_URL_LEN];
+    while (*location == L' ' || *location == L'\t') ++location;
+    size_t length = wcslen(location), used = 0;
+    while (length && (location[length - 1] == L' ' || location[length - 1] == L'\t')) --length;
+    if (length >= DD_URL_LEN) return 0;
+    wmemcpy(reference, location, length); reference[length] = 0;
+    wchar_t *fragment = wcschr(reference, L'#'); if (fragment) *fragment = 0;
+    const wchar_t *authority = wcsstr(base, L"://");
+    if (!authority) return 0;
+    size_t origin = (size_t)(authority + 3 - base) + wcscspn(authority + 3, L"/?#");
+    size_t base_path = wcscspn(base + origin, L"?#"), base_query = wcscspn(base + origin + base_path, L"#");
+    size_t scheme = 0;
+    if ((reference[0] | 0x20) >= L'a' && (reference[0] | 0x20) <= L'z') {
+        /* scheme = letter *( letter / digit / "+" / "-" / "." ) ":" */
+        scheme = 1;
+        while ((reference[scheme] < 0x80 && iswalnum(reference[scheme])) || reference[scheme] == L'+'
+            || reference[scheme] == L'-' || reference[scheme] == L'.') ++scheme;
+        if (reference[scheme] != L':') scheme = 0;
+    }
+    target[0] = 0;
+    int ok;
+    if (scheme) ok = append_text(target, &used, reference, wcslen(reference));
+    else if (reference[0] == L'/' && reference[1] == L'/') ok = append_text(target, &used, base, (size_t)(authority + 1 - base)) && append_text(target, &used, reference, wcslen(reference));
+    else if (reference[0] == L'/') ok = append_text(target, &used, base, origin) && append_text(target, &used, reference, wcslen(reference));
+    else if (reference[0] == L'?') ok = append_text(target, &used, base, origin + base_path) && append_text(target, &used, reference, wcslen(reference));
+    else if (!reference[0]) ok = append_text(target, &used, base, origin + base_path + base_query);
+    else {
+        /* A relative path replaces the last segment of the base path. */
+        size_t directory = base_path;
+        while (directory && base[origin + directory - 1] != L'/') --directory;
+        ok = append_text(target, &used, base, origin) && (directory ? append_text(target, &used, base + origin, directory) : append_text(target, &used, L"/", 1))
+            && append_text(target, &used, reference, wcslen(reference));
+    }
+    if (!ok) return 0;
+    /* Normalize the path part: scheme://authority, then the path without dot segments, then the query. */
+    authority = wcsstr(target, L"://");
+    if (!authority) return 0;
+    origin = (size_t)(authority + 3 - target) + wcscspn(authority + 3, L"/?");
+    size_t path_length = wcscspn(target + origin, L"?");
+    wmemcpy(path, target + origin, path_length); path[path_length] = 0;
+    if (!remove_dot_segments(path, clean)) return 0;
+    used = 0; out[0] = 0;
+    return append_text(out, &used, target, origin) && append_text(out, &used, clean, wcslen(clean))
+        && append_text(out, &used, target + origin + path_length, wcslen(target + origin + path_length));
+}
+/* One HTTP request. options carries the job's browser options (NULL: Delta's own plain request). */
+static int send_request(const wchar_t *url, const wchar_t *method, const wchar_t *headers, const JobRequest *options,
+        HttpRequest *req, DWORD *error, int attempt) {
     wchar_t host[DD_HOST_LEN], resource[DD_URL_LEN]; URL_COMPONENTS parts;
     ZeroMemory(req, sizeof(*req)); ZeroMemory(&parts, sizeof(parts)); parts.dwStructSize = sizeof(parts);
     parts.lpszHostName = host; parts.dwHostNameLength = DD_HOST_LEN;
@@ -459,9 +720,33 @@ static int request_http(const wchar_t *url, const wchar_t *method, const wchar_t
     int exponent = attempt < 0 ? 0 : attempt > 2 ? 2 : attempt;
     DWORD receive_timeout = 5000U << exponent;
     if (!WinHttpSetOption(req->request, WINHTTP_OPTION_RECEIVE_TIMEOUT, &receive_timeout, sizeof(receive_timeout))) goto fail;
-    DWORD redirect_limit = 10; WinHttpSetOption(req->request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, &redirect_limit, sizeof(redirect_limit));
-    if (!WinHttpSendRequest(req->request, headers, headers ? (DWORD)-1 : 0,
-        WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(req->request, NULL)) goto fail;
+    if (options && options->cookie_count) {
+        /* Delta follows this job's redirects itself (job_request) and sends exactly the cookies it computed for
+           each address, without WinHTTP's own cookie store. */
+        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER, feature = WINHTTP_DISABLE_COOKIES;
+        if (!WinHttpSetOption(req->request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy))
+            || !WinHttpSetOption(req->request, WINHTTP_OPTION_DISABLE_FEATURE, &feature, sizeof(feature))) goto fail;
+    } else {
+        DWORD redirect_limit = DD_MAX_REDIRECTS;
+        WinHttpSetOption(req->request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, &redirect_limit, sizeof(redirect_limit));
+    }
+    wchar_t *extra = NULL;
+    if (options) {
+        if (options->user_agent) {
+            /* Replaces the session's agent for this request: exactly one User-Agent goes out. */
+            wchar_t agent[1100];
+            swprintf(agent, 1100, L"User-Agent: %ls\r\n", options->user_agent);
+            if (!WinHttpAddRequestHeaders(req->request, agent, (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE)) goto fail;
+        }
+        extra = browser_headers(options, url, headers);
+        if (!extra) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); goto fail; }
+    }
+    const wchar_t *sent = extra && *extra ? extra : headers;
+    int sent_ok = WinHttpSendRequest(req->request, sent, sent ? (DWORD)-1 : 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
+        && WinHttpReceiveResponse(req->request, NULL);
+    DWORD failure = sent_ok ? 0 : GetLastError();
+    free(extra);
+    if (!sent_ok) { SetLastError(failure); goto fail; }
     DWORD bytes = sizeof(req->status);
     if (!WinHttpQueryHeaders(req->request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
         WINHTTP_HEADER_NAME_BY_INDEX, &req->status, &bytes, WINHTTP_NO_HEADER_INDEX)) goto fail;
@@ -471,6 +756,50 @@ fail:
     debug_event(L"HTTP request failed", 0, *error);
     close_http(req);
     return 0;
+}
+/* Delta's own request (2.0 behaviour); tests\review_engine_test.c calls it by this name. */
+#define request_http(url, method, headers, req, error, attempt) send_request(url, method, headers, NULL, req, error, attempt)
+/* One request of a job. A job with cookies follows redirects itself (at most DD_MAX_REDIRECTS, a relative
+   Location resolved against the address that sent it) and computes the Cookie header again for every hop, so a
+   cookie never reaches a host the browser would not send it to. Every other job keeps WinHTTP's automatic
+   redirects. final, when given, receives the address that answered. */
+static int job_request(const InternalJob *job, const wchar_t *url, const wchar_t *method, const wchar_t *headers,
+        HttpRequest *req, DWORD *error, int attempt, wchar_t *final) {
+    const JobRequest *options = job->request;
+    if (!options || !options->cookie_count) {
+        if (!send_request(url, method, headers, options, req, error, attempt)) return 0;
+        if (final) {
+            DWORD bytes = DD_URL_LEN * sizeof(wchar_t);
+            if (!WinHttpQueryOption(req->request, WINHTTP_OPTION_URL, final, &bytes)) copy_text(final, DD_URL_LEN, url);
+            final[DD_URL_LEN - 1] = 0;
+        }
+        return 1;
+    }
+    wchar_t *current = malloc(3 * DD_URL_LEN * sizeof(wchar_t));
+    if (!current) { ZeroMemory(req, sizeof(*req)); *error = ERROR_NOT_ENOUGH_MEMORY; return 0; }
+    wchar_t *location = current + DD_URL_LEN, *next = location + DD_URL_LEN;
+    copy_text(current, DD_URL_LEN, url);
+    int ok = 0;
+    for (int hop = 0; ; ++hop) {
+        if (!send_request(current, method, headers, options, req, error, attempt)) break;
+        DWORD status = req->status, bytes = DD_URL_LEN * sizeof(wchar_t);
+        if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308) { ok = 1; break; }
+        if (!WinHttpQueryHeaders(req->request, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX, location, &bytes, WINHTTP_NO_HEADER_INDEX)) {
+            if (GetLastError() == ERROR_WINHTTP_HEADER_NOT_FOUND) { ok = 1; break; }   /* a redirect without a target is the answer */
+            location[0] = 0;
+        }
+        if (!location[0] || hop >= DD_MAX_REDIRECTS || !resolve_location(current, location, next) || !valid_url(next)) {
+            debug_event(L"redirect refused", job->pub.id, status);
+            close_http(req); *error = ERROR_WINHTTP_REDIRECT_FAILED; break;
+        }
+        /* The policy WinHTTP applies to every other job: never from HTTPS down to HTTP; the 3xx is the answer. */
+        if (!_wcsnicmp(current, L"https:", 6) && _wcsnicmp(next, L"https:", 6)) { ok = 1; break; }
+        close_http(req);
+        copy_text(current, DD_URL_LEN, next);
+    }
+    if (ok && final) copy_text(final, DD_URL_LEN, current);
+    free(current);
+    return ok;
 }
 static int query_header(HttpRequest *req, DWORD which, const wchar_t *name, wchar_t *out, size_t count) {
     DWORD bytes = (DWORD)(count * sizeof(wchar_t)); out[0] = 0;
@@ -583,9 +912,23 @@ static void parse_content_disposition(HttpRequest *req, wchar_t *name, size_t co
 }
 /* Inspects the remote file. Returns 1 and fills meta; on failure returns 0 with the reason in
    error and its class recorded through note_failure. */
+static int name_has_extension(const wchar_t *name) {
+    const wchar_t *dot = wcsrchr(name, L'.');
+    return dot && dot != name && dot[1];
+}
+/* The file name of the final address when a redirect led there and that name has an extension. */
+static void redirected_name(const wchar_t *requested, const wchar_t *final, wchar_t *name) {
+    name[0] = 0;
+    size_t length = wcscspn(final, L"#");
+    if (!length || (length == wcscspn(requested, L"#") && !wcsncmp(requested, final, length))) return;
+    wchar_t candidate[DD_NAME_LEN];
+    url_filename(final, candidate);
+    if (name_has_extension(candidate)) copy_text(name, DD_NAME_LEN, candidate);
+}
 static int probe(InternalJob *job, Metadata *meta, wchar_t *error, int attempt) {
     HttpRequest req; DWORD code = 0; ZeroMemory(meta, sizeof(*meta));
-    if (request_http(job->source, L"HEAD", L"Accept-Encoding: identity\r\n", &req, &code, attempt)) {
+    wchar_t final[DD_URL_LEN];
+    if (job_request(job, job->source, L"HEAD", L"Accept-Encoding: identity\r\n", &req, &code, attempt, NULL)) {
         if (req.status >= 200 && req.status < 300 && identity_encoding(&req)) {
             meta->known = number_header(&req, WINHTTP_QUERY_CONTENT_LENGTH, &meta->total);
             get_validators(&req, meta);
@@ -593,7 +936,7 @@ static int probe(InternalJob *job, Metadata *meta, wchar_t *error, int attempt) 
         } close_http(&req);
     }
     if (cancelled(job)) return 0;
-    if (!request_http(job->source, L"GET", L"Range: bytes=0-0\r\nAccept-Encoding: identity\r\n", &req, &code, attempt)) {
+    if (!job_request(job, job->source, L"GET", L"Range: bytes=0-0\r\nAccept-Encoding: identity\r\n", &req, &code, attempt, final)) {
         windows_error(error, DD_ERROR_LEN, L"Could not connect to the download server", code);
         note_failure(job, transient_winhttp(code) ? DD_FAIL_NETWORK : DD_FAIL_SOURCE);
         return 0;
@@ -624,6 +967,7 @@ static int probe(InternalJob *job, Metadata *meta, wchar_t *error, int attempt) 
         note_failure(job, DD_FAIL_SOURCE); close_http(&req); return 0;
     }
     copy_text(meta->etag, DD_ETAG_LEN, current.etag); copy_text(meta->modified, DD_MODIFIED_LEN, current.modified);
+    redirected_name(job->source, final, meta->redirect_name);
     close_http(&req); return 1;
 }
 /* Shared token bucket. Returns how many of `wanted` bytes may pass right now. */
@@ -703,7 +1047,7 @@ static DWORD WINAPI segment_worker(void *argument) {
             (unsigned long long)(base + done), (unsigned long long)(base + job->pub.segment_size[index] - 1), job->etag[0] ? job->etag : job->modified);
         else copy_text(headers, DD_HEADER_LEN, L"Accept-Encoding: identity\r\n");
         HttpRequest req; DWORD code;
-        if (!request_http(job->source, L"GET", headers, &req, &code, attempt)) {
+        if (!job_request(job, job->source, L"GET", headers, &req, &code, attempt, NULL)) {
             windows_error(error, DD_ERROR_LEN, L"Download connection failed", code);
             failure = transient_winhttp(code) ? DD_FAIL_NETWORK : DD_FAIL_SOURCE;
             if (failure == DD_FAIL_NETWORK) show_reconnecting(job);
@@ -823,7 +1167,18 @@ static int verify_checksum(InternalJob *job, HANDLE file, unsigned char *buffer,
 static int assemble(InternalJob *job, wchar_t *error) {
     wchar_t temporary[DD_PATH_LEN], directory[DD_PATH_LEN]; parent_path(job->pub.path, directory);
     if (!make_directory(directory)) { windows_error(error, DD_ERROR_LEN, L"Could not create the destination folder", GetLastError()); return 0; }
-    if (GetFileAttributesW(job->pub.path) != INVALID_FILE_ATTRIBUTES) { copy_text(error, DD_ERROR_LEN, L"The destination already exists. Choose another file name; existing files are never overwritten."); return 0; }
+    if (GetFileAttributesW(job->pub.path) != INVALID_FILE_ATTRIBUTES) {
+        /* A file of that name appeared while the download ran. Browser downloads take "name (2).ext". */
+        int renamed = 0;
+        if (job->request && job->request->rename_if_exists) {
+            wchar_t path[DD_PATH_LEN];
+            EnterCriticalSection(&g_lock);
+            copy_text(path, DD_PATH_LEN, job->pub.path);
+            if (claim_destination(path, job, 1)) { set_destination(job, path); renamed = 1; }
+            LeaveCriticalSection(&g_lock);
+        }
+        if (!renamed) { copy_text(error, DD_ERROR_LEN, L"The destination already exists. Choose another file name; existing files are never overwritten."); return 0; }
+    }
     if (swprintf(temporary, DD_PATH_LEN, L"%ls.delta-%lu-%lu-%llu.tmp", job->pub.path, (unsigned long)job->pub.id,
         (unsigned long)GetCurrentProcessId(), (unsigned long long)GetTickCount64()) < 0) { copy_text(error, DD_ERROR_LEN, L"The destination path is too long."); return 0; }
     HANDLE output = CreateFileW(temporary, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -901,18 +1256,20 @@ static DWORD WINAPI job_worker(void *argument) {
     }
     if (prepared && !cancelled(job)) {
         InterlockedExchange(&job->failure_kind, 0);
-        if (meta.cd_name[0] && job->allow_server_name && !job->pub.downloaded) {
+        /* The server's name for a job named after its link: Content-Disposition first, then the last segment of
+           the address a redirect led to, when that has an extension and the link's name has none
+           (".../latest/download" -> "real-name.zip"). A name from the browser is never replaced (no
+           allow_server_name). */
+        const wchar_t *server_name = meta.cd_name[0] ? meta.cd_name
+            : meta.redirect_name[0] && !name_has_extension(job->pub.name) ? meta.redirect_name : NULL;
+        if (server_name && job->allow_server_name && !job->pub.downloaded) {
             wchar_t new_path[DD_PATH_LEN], directory[DD_PATH_LEN], absolute[DD_PATH_LEN];
             parent_path(job->pub.path, directory);
-            if (join_path(new_path, DD_PATH_LEN, directory, meta.cd_name)) {
+            if (join_path(new_path, DD_PATH_LEN, directory, server_name)) {
                 DWORD pn = GetFullPathNameW(new_path, DD_PATH_LEN, absolute, NULL);
-                if (pn > 0 && pn < DD_PATH_LEN - 100 && GetFileAttributesW(absolute) == INVALID_FILE_ATTRIBUTES) {
+                if (pn > 0 && pn < DD_PATH_LEN - 100) {
                     EnterCriticalSection(&g_lock);
-                    if (!destination_in_use(absolute, job)) {
-                        copy_text(job->pub.path, DD_PATH_LEN, absolute);
-                        copy_text(job->pub.name, DD_NAME_LEN, meta.cd_name);
-                        copy_text(job->pub.category, 32, category(meta.cd_name));
-                    }
+                    if (claim_destination(absolute, job, job->request && job->request->rename_if_exists)) set_destination(job, absolute);
                     LeaveCriticalSection(&g_lock);
                 }
             }
@@ -986,6 +1343,207 @@ static DWORD WINAPI job_worker(void *argument) {
         settle_failure(job);
     }
     job->pub.speed = 0; LeaveCriticalSection(&g_lock); dd_save(); return 0;
+}
+/* ---- browser options of a job: memory, and <state>\requests\job-<id>.json (UTF-8 JSON) ---- */
+static void free_request(JobRequest *request) {
+    if (!request) return;
+    for (int i = 0; i < request->cookie_count; ++i) {
+        free(request->cookies[i].name); free(request->cookies[i].value);
+        free(request->cookies[i].domain); free(request->cookies[i].path);
+    }
+    free(request->cookies);
+    free(request->referrer); free(request->user_agent); free(request->title); free(request->page);
+    free(request);
+}
+/* Clears a job slot; the job's browser options go with it. */
+static void release_job(InternalJob *job) {
+    free_request(job->request);
+    ZeroMemory(job, sizeof(*job));
+}
+static int copy_optional(wchar_t **target, const wchar_t *source) {
+    *target = source ? _wcsdup(source) : NULL;
+    return !source || *target;
+}
+/* The browser options of an add follow the protocol's rules (request.c), or the add is refused. */
+static int options_valid(const DDAddOptions *options) {
+    if ((options->referrer && !request_web_url(options->referrer)) || (options->page && !request_web_url(options->page))
+        || (options->user_agent && !request_user_agent_ok(options->user_agent))
+        || (options->filename && (!options->filename[0] || wcslen(options->filename) > 255))
+        || (options->title && wcslen(options->title) > 300)
+        || options->cookie_count < 0 || options->cookie_count > DD_REQUEST_MAX_COOKIES || (options->cookie_count && !options->cookies)) return 0;
+    for (int i = 0; i < options->cookie_count; ++i) if (!request_cookie_ok(&options->cookies[i])) return 0;
+    return 1;
+}
+/* What a job keeps of its options (a deep copy). NULL with *failed clear when there is nothing to keep: such a
+   job has no file and behaves exactly as in 2.0. */
+static JobRequest *copy_request(const DDAddOptions *options, int *failed) {
+    *failed = 0;
+    if (!options || !(options->referrer || options->user_agent || options->title || options->page
+        || options->cookie_count > 0 || options->rename_if_exists)) return NULL;
+    JobRequest *request = calloc(1, sizeof(*request));
+    int ok = request != NULL;
+    if (ok) {
+        request->rename_if_exists = !!options->rename_if_exists;
+        ok = copy_optional(&request->referrer, options->referrer) && copy_optional(&request->user_agent, options->user_agent)
+            && copy_optional(&request->title, options->title) && copy_optional(&request->page, options->page);
+    }
+    if (ok && options->cookie_count > 0) {
+        request->cookies = calloc((size_t)options->cookie_count, sizeof(JobCookie));
+        ok = request->cookies != NULL;
+        for (int i = 0; ok && i < options->cookie_count; ++i) {
+            const DDCookie *from = &options->cookies[i];
+            JobCookie *to = &request->cookies[i];
+            request->cookie_count = i + 1;
+            ok = copy_optional(&to->name, from->name) && copy_optional(&to->value, from->value)
+                && copy_optional(&to->domain, from->domain) && copy_optional(&to->path, from->path);
+            to->secure = !!from->secure; to->host_only = !!from->host_only; to->http_only = !!from->http_only;
+            to->expires = from->expires;
+        }
+    }
+    if (!ok) { free_request(request); *failed = 1; return NULL; }
+    return request;
+}
+static void request_file(uint32_t id, wchar_t *out) {
+    wchar_t name[48];
+    swprintf(name, 48, L"requests\\job-%lu.json", (unsigned long)id);
+    join_path(out, DD_PATH_LEN, g_state, name);
+}
+static void delete_request_file(uint32_t id) {
+    wchar_t path[DD_PATH_LEN];
+    request_file(id, path);
+    DeleteFileW(path);
+}
+/* Writes the options to a new temporary file in <state>\requests and returns its path in pending (written before
+   the job has its number; commit_request_file then renames it, so the saved file is always complete). */
+static int write_request_file(const JobRequest *request, wchar_t *pending) {
+    static volatile LONG counter;
+    JsonOut out;
+    jo_init(&out);
+    jo_begin_object(&out);
+    jo_kint(&out, L"version", 1);
+    if (request->referrer) jo_kstring(&out, L"referrer", request->referrer);
+    if (request->user_agent) jo_kstring(&out, L"userAgent", request->user_agent);
+    if (request->title) jo_kstring(&out, L"title", request->title);
+    if (request->page) jo_kstring(&out, L"page", request->page);
+    jo_kbool(&out, L"renameIfExists", request->rename_if_exists);
+    jo_key(&out, L"cookies");
+    jo_begin_array(&out);
+    for (int i = 0; i < request->cookie_count; ++i) {
+        const JobCookie *cookie = &request->cookies[i];
+        jo_begin_object(&out);
+        jo_kstring(&out, L"name", cookie->name);
+        jo_kstring(&out, L"value", cookie->value);
+        jo_kstring(&out, L"domain", cookie->domain);
+        jo_kstring(&out, L"path", cookie->path);
+        jo_kbool(&out, L"secure", cookie->secure);
+        jo_kbool(&out, L"hostOnly", cookie->host_only);
+        jo_kbool(&out, L"httpOnly", cookie->http_only);
+        jo_knumber(&out, L"expires", cookie->expires);
+        jo_end_object(&out);
+    }
+    jo_end_array(&out);
+    jo_end_object(&out);
+    wchar_t *text = jo_take(&out), folder[DD_PATH_LEN], name[80];
+    int bytes = text ? WideCharToMultiByte(CP_UTF8, 0, text, -1, NULL, 0, NULL, NULL) : 0;
+    char *utf8 = bytes > 1 ? malloc((size_t)bytes) : NULL;
+    int ok = utf8 && WideCharToMultiByte(CP_UTF8, 0, text, -1, utf8, bytes, NULL, NULL) == bytes;
+    free(text);
+    pending[0] = 0;
+    join_path(folder, DD_PATH_LEN, g_state, L"requests");
+    swprintf(name, 80, L"pending-%lu-%ld.tmp", (unsigned long)GetCurrentProcessId(), (long)InterlockedIncrement(&counter));
+    if (ok) ok = make_directory(folder) && join_path(pending, DD_PATH_LEN, folder, name);
+    if (ok) {
+        HANDLE file = CreateFileW(pending, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        DWORD written = 0;
+        ok = file != INVALID_HANDLE_VALUE;
+        if (ok) {
+            ok = WriteFile(file, utf8, (DWORD)(bytes - 1), &written, NULL) && written == (DWORD)(bytes - 1) && FlushFileBuffers(file);
+            CloseHandle(file);
+        }
+        if (!ok) { DeleteFileW(pending); pending[0] = 0; }
+    }
+    free(utf8);
+    return ok;
+}
+static int commit_request_file(const wchar_t *pending, uint32_t id) {
+    wchar_t path[DD_PATH_LEN];
+    request_file(id, path);
+    return MoveFileExW(pending, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+}
+/* A job's saved options; values that do not follow the protocol's rules are left out. */
+static JobRequest *read_request_file(uint32_t id) {
+    wchar_t path[DD_PATH_LEN];
+    request_file(id, path);
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return NULL;
+    LARGE_INTEGER size;
+    char *bytes = NULL;
+    DWORD received = 0;
+    if (GetFileSizeEx(file, &size) && size.QuadPart > 0 && size.QuadPart <= DD_REQUEST_FILE_MAX && (bytes = malloc((size_t)size.QuadPart)) != NULL
+        && (!ReadFile(file, bytes, (DWORD)size.QuadPart, &received, NULL) || received != (DWORD)size.QuadPart)) { free(bytes); bytes = NULL; }
+    CloseHandle(file);
+    if (!bytes) return NULL;
+    int units = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes, (int)received, NULL, 0);
+    wchar_t *text = units > 0 ? malloc(((size_t)units + 1) * sizeof(wchar_t)) : NULL;
+    if (text) { MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes, (int)received, text, units); text[units] = 0; }
+    free(bytes);
+    JsonValue *root = text ? json_parse(text) : NULL;
+    free(text);
+    JobRequest *request = NULL;
+    if (root && root->type == JSON_OBJECT) {
+        DDAddOptions options;
+        ZeroMemory(&options, sizeof(options));
+        options.referrer = json_text(root, L"referrer", NULL);
+        if (options.referrer && !request_web_url(options.referrer)) options.referrer = NULL;
+        options.user_agent = json_text(root, L"userAgent", NULL);
+        if (options.user_agent && !request_user_agent_ok(options.user_agent)) options.user_agent = NULL;
+        options.title = json_text(root, L"title", NULL);
+        if (options.title && wcslen(options.title) > 300) options.title = NULL;
+        options.page = json_text(root, L"page", NULL);
+        if (options.page && !request_web_url(options.page)) options.page = NULL;
+        options.rename_if_exists = json_flag(root, L"renameIfExists", 0);
+        const JsonValue *cookies = json_member(root, L"cookies");
+        DDCookie *list = cookies && cookies->type == JSON_ARRAY && cookies->count ? calloc((size_t)cookies->count, sizeof(DDCookie)) : NULL;
+        for (const JsonValue *item = list ? cookies->child : NULL; item && options.cookie_count < DD_REQUEST_MAX_COOKIES; item = item->next) {
+            DDCookie *cookie = &list[options.cookie_count];
+            cookie->name = json_text(item, L"name", NULL);
+            cookie->value = json_text(item, L"value", NULL);
+            cookie->domain = json_text(item, L"domain", NULL);
+            cookie->path = json_text(item, L"path", L"/");
+            cookie->secure = json_flag(item, L"secure", 0);
+            cookie->host_only = json_flag(item, L"hostOnly", 1);
+            cookie->http_only = json_flag(item, L"httpOnly", 0);
+            cookie->expires = json_number(item, L"expires", 0);
+            if (request_cookie_ok(cookie)) ++options.cookie_count;
+        }
+        options.cookies = list;
+        int failed;
+        request = copy_request(&options, &failed);
+        free(list);
+    }
+    json_free(root);
+    return request;
+}
+/* Removes saved options whose job is gone and temporary files an interrupted add left behind. */
+static void clean_request_files(void) {
+    wchar_t folder[DD_PATH_LEN], pattern[DD_PATH_LEN], path[DD_PATH_LEN];
+    join_path(folder, DD_PATH_LEN, g_state, L"requests");
+    join_path(pattern, DD_PATH_LEN, folder, L"*");
+    WIN32_FIND_DATAW found;
+    HANDLE search = FindFirstFileW(pattern, &found);
+    if (search == INVALID_HANDLE_VALUE) return;
+    do {
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        const wchar_t *name = found.cFileName;
+        int stale = !wcsncmp(name, L"pending-", 8);
+        if (!wcsncmp(name, L"job-", 4)) {
+            wchar_t *end = NULL;
+            unsigned long id = wcstoul(name + 4, &end, 10);
+            if (end != name + 4 && !wcscmp(end, L".json")) stale = !find_job((uint32_t)id);
+        }
+        if (stale && join_path(path, DD_PATH_LEN, folder, name)) DeleteFileW(path);
+    } while (FindNextFileW(search, &found));
+    FindClose(search);
 }
 static uint64_t checksum(const void *data, size_t n, uint64_t hash) {
     /* FNV detects accidental snapshot corruption; it does not authenticate state. */
@@ -1170,7 +1728,10 @@ static void load_state(void) {
     wchar_t path[DD_PATH_LEN];
     join_path(path, DD_PATH_LEN, g_state, L"downloads.bin");
     FILE *file = _wfopen(path, L"rb");
-    if (!file) return;
+    if (!file) {
+        if (errno == ENOENT) clean_request_files();
+        return;
+    }
     DiskHeader header;
     DiskJob *items = NULL;
     int ok = read_state(file, &header, &items);
@@ -1206,7 +1767,7 @@ static void load_state(void) {
             job->pub.peers = job->pub.seeds = 0;
             job->pub.retries = 0;
             job->pub.retry_at = 0;
-            if (job->pub.kind != DD_KIND_HTTP && job->pub.kind != DD_KIND_TORRENT) job->pub.kind = DD_KIND_HTTP;
+            if (job->pub.kind < DD_KIND_HTTP || job->pub.kind > DD_KIND_MEDIA) job->pub.kind = DD_KIND_HTTP;
             if (job->pub.mirror_index < 0 || job->pub.mirror_index > mirror_count(job->pub.mirrors)) job->pub.mirror_index = 0;
             if (!valid_hash(job->pub.expected_hash)) {
                 job->pub.status = DD_ERROR;
@@ -1238,9 +1799,13 @@ static void load_state(void) {
                     job->pub.downloaded += bytes;
                 }
             }
+            if (stream_kind(job) && job->pub.status != DD_COMPLETED) stream_loaded(job);
             if (job->pub.id >= g_next_id) g_next_id = job->pub.id + 1;
         }
         rebuild_job_index();
+        /* Browser options live beside the list (requests\job-<id>.json); the list format stays version 5. */
+        for (uint32_t i = 0; i < header.count; ++i) g_jobs[i].request = read_request_file(g_jobs[i].pub.id);
+        clean_request_files();
     } else {
         wchar_t corrupt[DD_PATH_LEN], name[100];
         swprintf(name, 100, L"downloads-corrupt-%llu.bin", (unsigned long long)GetTickCount64());
@@ -1267,7 +1832,7 @@ int dd_init(const wchar_t *state_dir) {
         int value = _wtoi(patience);
         if (value >= 500 && value <= 120000) g_stall_patience = (DWORD)value;
     }
-    g_session = WinHttpOpen(L"DeltaDownloader/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
+    g_session = WinHttpOpen(DD_USER_AGENT, WINHTTP_ACCESS_TYPE_NO_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!g_session) { DeleteCriticalSection(&g_rate_lock); DeleteCriticalSection(&g_save_lock); DeleteCriticalSection(&g_lock); return 0; }
     if (!WinHttpSetTimeouts(g_session, 5000, 8000, 8000, 5000)) {
@@ -1364,7 +1929,7 @@ static const wchar_t *category(const wchar_t *name) {
     if (wcsstr(L".exe;.msi;.msix;.appx;", match)) return L"Programs";
     if (wcsstr(L".pdf;.doc;.docx;.txt;.rtf;.ppt;.pptx;.xls;.xlsx;.csv;", match)) return L"Documents";
     if (wcsstr(L".mp3;.wav;.flac;.aac;.ogg;.m4a;.wma;", match)) return L"Music";
-    if (wcsstr(L".mp4;.mkv;.avi;.mov;.webm;.wmv;.m4v;", match)) return L"Videos";
+    if (wcsstr(L".mp4;.mkv;.avi;.mov;.webm;.wmv;.m4v;.ts;", match)) return L"Videos";
     if (wcsstr(L".png;.jpg;.jpeg;.gif;.webp;.bmp;.svg;.tiff;", match)) return L"Images";
     return L"Other";
 }
@@ -1379,9 +1944,25 @@ int dd_add_ex(const wchar_t *url, const wchar_t *destination, int start_now, con
         copy_text(error, error_count, L"Choose 0 to 8 connections and an optional 32 digit MD5 or 64 digit SHA-256 hexadecimal checksum.");
         return 0;
     }
+    if (options && !options_valid(options)) {
+        copy_text(error, error_count, L"The browser details of this download are not valid."); return 0;
+    }
     wchar_t mirrors[DD_MIRRORS_LEN] = L"";
     if (options && options->mirrors && !clean_mirrors(options->mirrors, mirrors, error, error_count)) return 0;
-    wchar_t name[DD_NAME_LEN], path[DD_PATH_LEN], absolute[DD_PATH_LEN]; url_filename(url, name);
+    wchar_t name[DD_NAME_LEN], path[DD_PATH_LEN], absolute[DD_PATH_LEN], pending[DD_PATH_LEN] = L"";
+    if (options && options->filename) {
+        /* The browser's name (Chrome already applied Content-Disposition): its last component, made safe. */
+        const wchar_t *slash = wcsrchr(options->filename, L'/'), *backslash = wcsrchr(options->filename, L'\\');
+        if (backslash && (!slash || backslash > slash)) slash = backslash;
+        copy_text(name, DD_NAME_LEN, slash ? slash + 1 : options->filename);
+        sanitize_filename(name);
+    } else url_filename(url, name);
+    int failed;
+    JobRequest *request = copy_request(options, &failed);
+    if (failed || (request && !write_request_file(request, pending))) {
+        free_request(request);
+        copy_text(error, error_count, L"The browser details of this download could not be saved."); return 0;
+    }
     EnterCriticalSection(&g_lock);
     const wchar_t *target = destination && *destination ? destination : g_settings.download_dir;
     size_t n = wcslen(target); DWORD attr = GetFileAttributesW(target);
@@ -1391,26 +1972,40 @@ int dd_add_ex(const wchar_t *url, const wchar_t *destination, int start_now, con
     if (good) { if (folder) good = join_path(path, DD_PATH_LEN, target, name); else copy_text(path, DD_PATH_LEN, target); }
     if (good) { DWORD count = GetFullPathNameW(path, DD_PATH_LEN, absolute, NULL); good = count > 0 && count < DD_PATH_LEN - 100; }
     InternalJob *job = NULL;
-    if (good && destination_in_use(absolute, NULL)) good = 0;
+    /* Taken by a file or another download: refused, or "name (2).ext" for a browser download. */
+    if (good) good = claim_destination(absolute, NULL, request && request->rename_if_exists);
     if (good) for (int i = 0; i < DD_MAX_JOBS; ++i) {
         if (!g_jobs[i].used && !job) job = &g_jobs[i];
     }
-    if (good && GetFileAttributesW(absolute) != INVALID_FILE_ATTRIBUTES) good = 0;
     if (!good || !job || g_stopping) {
-        LeaveCriticalSection(&g_lock); copy_text(error, error_count, !job && good ? L"The download list is full (256 items). Remove an item first." : L"The destination is too long, invalid, already exists, or is already used by another download."); return 0;
+        LeaveCriticalSection(&g_lock);
+        if (pending[0]) DeleteFileW(pending);
+        free_request(request);
+        copy_text(error, error_count, !job && good ? L"The download list is full (256 items). Remove an item first." : L"The destination is too long, invalid, already exists, or is already used by another download."); return 0;
     }
     ZeroMemory(job, sizeof(*job));
     job->used = 1;
     job->pub.id = g_next_id++;
-    job->allow_server_name = folder;
+    /* The options file takes the job's number; a job without options must not inherit a file an interrupted
+       add left under that number. */
+    if (!request) delete_request_file(job->pub.id);
+    else if (!commit_request_file(pending, job->pub.id)) {
+        job->used = 0;
+        LeaveCriticalSection(&g_lock);
+        DeleteFileW(pending);
+        free_request(request);
+        copy_text(error, error_count, L"The browser details of this download could not be saved."); return 0;
+    }
+    job->request = request;
+    /* A name from the browser is final; a name taken from the link may still give way to the server's. */
+    job->allow_server_name = folder && !(options && options->filename);
     copy_text(job->pub.mirrors, DD_MIRRORS_LEN, mirrors);
     if (options) {
         job->pub.requested_connections = options->connections;
         copy_text(job->pub.expected_hash, DD_HASH_LEN, options->expected_hash);
     }
-    copy_text(job->pub.url, DD_URL_LEN, url); copy_text(job->pub.path, DD_PATH_LEN, absolute);
-    const wchar_t *base = wcsrchr(absolute, L'\\'); copy_text(job->pub.name, DD_NAME_LEN, base ? base + 1 : absolute);
-    copy_text(job->pub.category, 32, category(job->pub.name)); job->pub.status = start_now ? DD_QUEUED : DD_PAUSED;
+    copy_text(job->pub.url, DD_URL_LEN, url); set_destination(job, absolute);
+    job->pub.status = start_now ? DD_QUEUED : DD_PAUSED;
     job->pub.connections = g_settings.connections; FILETIME now; GetSystemTimeAsFileTime(&now);
     job->pub.added = ((uint64_t)now.dwHighDateTime << 32) | now.dwLowDateTime;
     rebuild_job_index();
@@ -1440,7 +2035,7 @@ void dd_tick(void) {
         if (job->pub.kind == DD_KIND_TORRENT) { if (!job->removed) torrent_tick(job, now); continue; }
         if (job->thread && WaitForSingleObject(job->thread, 0) == WAIT_OBJECT_0) {
             CloseHandle(job->thread); job->thread = NULL;
-            if (job->removed) { delete_parts(job); ZeroMemory(job, sizeof(*job)); continue; }
+            if (job->removed) { delete_job_data(job); release_job(job); continue; }
         }
         if (job->pub.status == DD_DOWNLOADING && now - job->sample_time >= 500) {
             job->pub.speed = job->pub.downloaded >= job->sample_bytes ?
@@ -1480,7 +2075,7 @@ void dd_tick(void) {
         job->pub.error[0] = 0; job->pub.status = DD_CONNECTING;
         if (!source_url(job, job->pub.mirror_index, job->source)) { job->pub.mirror_index = 0; copy_text(job->source, DD_URL_LEN, job->pub.url); }
         if (job->pub.retries) swprintf(job->pub.detail, DD_DETAIL_LEN, L"Trying the server again (attempt %d)", job->pub.retries + 1);
-        job->thread = CreateThread(NULL, 0, job_worker, job, 0, NULL);
+        job->thread = CreateThread(NULL, 0, stream_kind(job) ? stream_worker : job_worker, job, 0, NULL);
         if (job->thread) ++active; else { job->pub.status = DD_ERROR; copy_text(job->pub.error, DD_ERROR_LEN, L"Could not create the download worker."); }
         save_needed = 1;
     }
@@ -1513,15 +2108,18 @@ void dd_pause(uint32_t id) {
 }
 void dd_remove(uint32_t id) {
     EnterCriticalSection(&g_lock); InternalJob *job = find_job(id);
+    int found = job != NULL;
     if (job && job->pub.kind == DD_KIND_TORRENT) {
         torrent_discard(job, job->pub.status != DD_COMPLETED && job->pub.status != DD_SEEDING);
-        ZeroMemory(job, sizeof(*job));
+        release_job(job);
     } else if (job) {
         job->removed = 1; InterlockedExchange(&job->cancel, 1);
-        if (!job->thread) { delete_parts(job); ZeroMemory(job, sizeof(*job)); }
+        if (!job->thread) { delete_job_data(job); release_job(job); }
     }
     rebuild_job_index();
     LeaveCriticalSection(&g_lock); dd_save();
+    /* After the list is saved: an interruption in between leaves at worst an unused file, removed at the next start. */
+    if (found) delete_request_file(id);
 }
 void dd_start_all(void) {
     EnterCriticalSection(&g_lock);
@@ -1638,9 +2236,10 @@ void dd_shutdown(void) {
     torrent_shutdown_all();
     for (int i = 0; i < DD_MAX_JOBS; ++i) if (g_jobs[i].thread) {
         WaitForSingleObject(g_jobs[i].thread, INFINITE); CloseHandle(g_jobs[i].thread); g_jobs[i].thread = NULL;
-        if (g_jobs[i].removed) { delete_parts(&g_jobs[i]); ZeroMemory(&g_jobs[i], sizeof(g_jobs[i])); }
+        if (g_jobs[i].removed) { delete_job_data(&g_jobs[i]); release_job(&g_jobs[i]); }
     }
     dd_save(); g_initialized = 0;
+    for (int i = 0; i < DD_MAX_JOBS; ++i) { free_request(g_jobs[i].request); g_jobs[i].request = NULL; }
     if (g_session) { WinHttpCloseHandle(g_session); g_session = NULL; }
     if (g_system_proxy.lpszAutoConfigUrl) GlobalFree(g_system_proxy.lpszAutoConfigUrl);
     if (g_system_proxy.lpszProxy) GlobalFree(g_system_proxy.lpszProxy);
@@ -1660,3 +2259,5 @@ void dd_format_bytes(uint64_t value, wchar_t *out, size_t count) {
 }
 
 #include "engine_torrent.inc"
+#include "engine_media.inc"
+#include "engine_hls.inc"

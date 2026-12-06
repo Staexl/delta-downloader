@@ -40,6 +40,38 @@ const THEMES = {
   caramella: { caption: '#ffe2f7', text: '#351149', dark: false },
 };
 
+// Stream jobs (2.1): "hls" is a native stream playlist, "media" a page video handed to yt-dlp.
+const KIND_LABEL = { hls: 'Stream', media: 'Video page' };
+const isStream = (job) => job.kind === 'hls' || job.kind === 'media';
+const TOOLS_PANE = 'Browser and video';
+const TOOL_HINT = /yt-dlp|ffmpeg|winget/i;
+const isMerging = (job) => job.kind === 'media' && job.status === 'downloading' && /merging/i.test(job.detail || '');
+const needsTool = (job) => isStream(job) && job.status === 'error' && TOOL_HINT.test(job.error || '');
+/** The segment counts of a stream job, or null while the engine has not read the playlist yet. */
+const segmentsOf = (job) => (job.segments && job.segments.total > 0 ? job.segments : null);
+/** The address worth copying or opening: a page video's page, otherwise the job's own link. */
+const linkOf = (job) => (job.kind === 'media' ? job.page || job.url : job.url);
+const streamHost = (job) => fmt.hostOf(linkOf(job));
+/** Native streams only know their size as an estimate until they finish, so their progress follows the segments. */
+const liveSegments = (job) => (job.kind === 'hls' && job.status !== 'completed' ? segmentsOf(job) : null);
+const hasProgress = (job) => Boolean(liveSegments(job)) || job.total > 0;
+function progressOf(job) {
+  const segments = liveSegments(job);
+  return segments ? fmt.fraction(segments.done, segments.total) : fmt.fraction(job.done, job.total);
+}
+function percentOf(job) {
+  if (!hasProgress(job) || isMerging(job)) return '';
+  const segments = liveSegments(job);
+  return segments ? fmt.percentText(segments.done, segments.total) : fmt.percentText(job.done, job.total);
+}
+const isEstimate = (job) => job.kind === 'hls' && job.status !== 'completed' && job.total > 0;
+/** "Segment 120 of 480": the engine's own words when it sends them, otherwise built from the counts. */
+function segmentText(job) {
+  if (/^segment/i.test(job.detail || '')) return job.detail;
+  const segments = segmentsOf(job);
+  return segments ? `Segment ${segments.done} of ${segments.total}` : '';
+}
+
 const state = {
   jobs: [],
   byId: new Map(),
@@ -95,19 +127,26 @@ async function run(cmd, args) {
 
 function typeTile(job) {
   const category = job.kind === 'torrent' ? 'torrent' : job.category;
-  const label = job.kind === 'torrent' && job.files !== 1 ? 'tor' : (fmt.extension(job.name) || 'file').slice(0, 4);
+  const fallback = job.kind === 'hls' ? 'hls' : job.kind === 'media' ? 'vid' : 'file';
+  const label = job.kind === 'torrent' && job.files !== 1 ? 'tor' : (fmt.extension(job.name) || fallback).slice(0, 4);
   return { category, label };
 }
 
 function statusWord(job) {
   if (job.status === 'waiting' && job.retryIn > 0) return `Retry in ${fmt.duration(job.retryIn)}`;
   if (job.status === 'connecting' && job.retries > 0) return 'Reconnecting';
+  if (isMerging(job)) return 'Merging';
   return STATUS[job.status].word;
 }
 
 function subline(job) {
   if (job.status === 'error') return job.error || 'The transfer could not be completed.';
+  if (job.kind === 'hls' && ['downloading', 'connecting', 'paused', 'queued'].includes(job.status)) {
+    const text = segmentText(job);
+    if (text) return `${text} · ${streamHost(job)}`;
+  }
   if (job.detail && job.status !== 'completed') return job.detail;
+  if (isStream(job)) return `${KIND_LABEL[job.kind]} · ${streamHost(job)}`;
   if (job.kind === 'torrent') {
     if (job.status === 'downloading' || job.status === 'seeding') return `Torrent · ${fmt.plural(job.peers, 'peer')} · ${fmt.plural(job.seeds, 'seed')}`;
     return job.files > 1 ? `Torrent · ${job.files} files` : 'Torrent';
@@ -117,7 +156,7 @@ function subline(job) {
 }
 
 function sizeText(job) {
-  if (job.total > 0) return fmt.bytes(job.total);
+  if (job.total > 0) return `${isEstimate(job) ? '~' : ''}${fmt.bytes(job.total)}`;
   return job.done > 0 ? fmt.bytes(job.done) : '';
 }
 
@@ -146,14 +185,14 @@ function visibleJobs() {
   const list = state.jobs.filter((job) => {
     if (!tab.test(job)) return false;
     if (state.category === 'torrent' ? job.kind !== 'torrent' : state.category !== 'all' && job.category !== state.category) return false;
-    return !query || job.name.toLowerCase().includes(query) || job.url.toLowerCase().includes(query);
+    return !query || job.name.toLowerCase().includes(query) || job.url.toLowerCase().includes(query) || (job.page || '').toLowerCase().includes(query);
   });
   const direction = state.sort.dir === 'asc' ? 1 : -1;
   const value = {
     name: (job) => job.name.toLowerCase(),
     size: (job) => job.total,
     status: (job) => STATUS[job.status].order,
-    progress: (job) => fmt.fraction(job.done, job.total),
+    progress: (job) => progressOf(job),
     speed: (job) => job.rate,
     eta: (job) => (Number.isFinite(job.eta) ? job.eta : Infinity),
     added: (job) => job.added || job.id,
@@ -217,10 +256,11 @@ function updateRow(entry, job) {
   put(entry, 'sub', subline(job), (v) => { entry.sub.textContent = v; entry.sub.title = v; });
   put(entry, 'size', sizeText(job), (v) => { entry.size.textContent = v; });
   put(entry, 'state', `${job.status}|${statusWord(job)}`, () => { entry.state.innerHTML = stateMarkup(job); });
-  const unknown = !(job.total > 0) && job.status !== 'completed';
+  // Merging has no measurable progress: the bar sweeps like an unknown size instead of claiming a percentage.
+  const unknown = (!hasProgress(job) && job.status !== 'completed') || isMerging(job);
   put(entry, 'unknown', unknown, (v) => entry.bar.classList.toggle('unknown', v));
-  put(entry, 'p', fmt.fraction(job.done, job.total).toFixed(4), (v) => entry.fill.style.setProperty('--p', v));
-  put(entry, 'percent', job.total > 0 ? `${fmt.percentText(job.done, job.total)}%` : '', (v) => { entry.percent.textContent = v; });
+  put(entry, 'p', progressOf(job).toFixed(4), (v) => entry.fill.style.setProperty('--p', v));
+  put(entry, 'percent', percentOf(job) ? `${percentOf(job)}%` : '', (v) => { entry.percent.textContent = v; });
   put(entry, 'speed', speedText(job), (v) => { entry.speed.textContent = v; });
   put(entry, 'eta', etaText(job), (v) => { entry.eta.textContent = v; });
   const action = toggleAction(job);
@@ -308,6 +348,7 @@ function buildStage() {
           <span class="now-note"></span>
           <div class="now-actions">
             <button class="btn subtle" type="button" data-stage="relink" hidden>Change link</button>
+            <button class="btn subtle" type="button" data-stage="tools" hidden>Video tool settings</button>
             <button class="btn subtle" type="button" data-stage="toggle"></button>
             <button class="btn quiet square" type="button" data-stage="details" title="Details">${icon('info')}<span class="sr">Details</span></button>
             <button class="btn quiet square" type="button" data-stage="reveal" title="Show in folder">${icon('folder')}<span class="sr">Show in folder</span></button>
@@ -319,7 +360,7 @@ function buildStage() {
   const now = $('.now', stageCard);
   stageRefs = {
     now, tile: $('.ftype', now), title: $('h1', now), source: $('.now-source', now), percent: $('.now-percent', now),
-    stats: $('.now-stats', now), alert: $('.now-alert', now), relink: $('[data-stage="relink"]', now), bar: $('.bar', now), fill: $('.bar i', now), state: $('.state', now), note: $('.now-note', now),
+    stats: $('.now-stats', now), alert: $('.now-alert', now), relink: $('[data-stage="relink"]', now), tools: $('[data-stage="tools"]', now), bar: $('.bar', now), fill: $('.bar i', now), state: $('.state', now), note: $('.now-note', now),
     toggle: $('[data-stage="toggle"]', now), last: {},
   };
 }
@@ -348,11 +389,17 @@ function stageStats(job) {
   } else parts.push(stat('Speed', dash));
   if (job.status === 'waiting') parts.push(stat('Next try', job.retryIn > 0 ? fmt.duration(job.retryIn) : 'now'));
   else parts.push(stat('Time left', job.status === 'downloading' && fmt.duration(job.eta) ? fmt.duration(job.eta) : dash));
-  if (job.total > 0 && job.done < job.total) parts.push(stat('Size', `${fmt.bytes(job.done)}<small>of ${fmt.bytes(job.total)}</small>`));
+  if (isEstimate(job)) parts.push(stat('Size', `${fmt.bytes(job.done)}<small>of ~${fmt.bytes(job.total)}</small>`));
+  else if (job.total > 0 && job.done < job.total) parts.push(stat('Size', `${fmt.bytes(job.done)}<small>of ${fmt.bytes(job.total)}</small>`));
   else parts.push(stat('Size', job.total > 0 ? fmt.bytes(job.total) : job.done > 0 ? fmt.bytes(job.done) : 'Unknown'));
   if (job.kind === 'torrent') {
     parts.push(stat('Peers', ACTIVE.has(job.status) ? `${job.peers}<small>${fmt.plural(job.seeds, 'seed')}</small>` : dash));
     parts.push(stat('Uploaded', fmt.bytes(job.uploaded)));
+  } else if (job.kind === 'hls') {
+    const segments = segmentsOf(job);
+    parts.push(stat('Segments', segments ? `${segments.done}<small>of ${segments.total}</small>` : dash));
+  } else if (job.kind === 'media') {
+    parts.push(stat('Tool', 'yt-dlp'));
   } else {
     parts.push(stat('Connections', job.status === 'downloading' ? String(job.connections) : dash));
   }
@@ -361,6 +408,7 @@ function stageStats(job) {
 
 function stageNote(job) {
   if (job.status === 'error') return job.error;
+  if (job.kind === 'hls' && /^segment/i.test(job.detail || '') && job.status !== 'waiting') return '';   // the Segments stat says it
   if (job.detail) return job.detail;
   if (job.status === 'completed') return job.hashVerified ? `Checksum verified · ${job.path}` : job.path;
   if (job.status === 'paused') return job.kind === 'http' && !job.resumable && job.done > 0 ? 'This server does not confirm resume; the download may restart.' : 'Kept on disk. Resume when you are ready.';
@@ -402,13 +450,18 @@ function renderStage() {
   put(refs, 'status', job.status, (v) => { refs.now.dataset.status = v; });
   put(refs, 'tile', `${tile.category}|${tile.label}`, () => { refs.tile.dataset.cat = tile.category; refs.tile.textContent = tile.label; });
   put(refs, 'title', job.name, (v) => { refs.title.textContent = v; refs.title.title = v; });
-  const source = job.kind === 'torrent' ? (job.files > 1 ? `Torrent · ${job.files} files` : 'Torrent') : fmt.hostOf(job.url);
-  put(refs, 'source', source, (v) => { refs.source.innerHTML = `${icon(job.kind === 'torrent' ? 'magnet' : 'link')}<span>${escapeHtml(v)}</span>`; });
-  const percent = job.total > 0 ? fmt.percentText(job.done, job.total) : '';
+  const source = job.kind === 'torrent' ? (job.files > 1 ? `Torrent · ${job.files} files` : 'Torrent')
+    : isStream(job) ? `${KIND_LABEL[job.kind]} · ${streamHost(job)}` : fmt.hostOf(job.url);
+  const sourceIcon = job.kind === 'torrent' ? 'magnet' : job.kind === 'hls' ? 'stream' : job.kind === 'media' ? 'video' : 'link';
+  put(refs, 'source', `${sourceIcon}|${source}`, () => {
+    refs.source.innerHTML = `${icon(sourceIcon)}<span>${escapeHtml(source)}</span>`;
+    refs.source.title = isStream(job) ? linkOf(job) : '';
+  });
+  const percent = percentOf(job);
   put(refs, 'percent', percent, (v) => { refs.percent.innerHTML = v ? `${v}<small>%</small>` : ''; });
   put(refs, 'stats', stageStats(job), (v) => { refs.stats.innerHTML = v; });
-  put(refs, 'unknown', !(job.total > 0) && job.status !== 'completed', (v) => refs.bar.classList.toggle('unknown', v));
-  put(refs, 'p', fmt.fraction(job.done, job.total).toFixed(4), (v) => refs.fill.style.setProperty('--p', v));
+  put(refs, 'unknown', (!hasProgress(job) && job.status !== 'completed') || isMerging(job), (v) => refs.bar.classList.toggle('unknown', v));
+  put(refs, 'p', progressOf(job).toFixed(4), (v) => refs.fill.style.setProperty('--p', v));
   put(refs, 'state', `${job.status}|${statusWord(job)}`, () => { refs.state.innerHTML = stateMarkup(job); });
   const alert = stageAlert(job);
   put(refs, 'alert', alert, (v) => {
@@ -416,6 +469,7 @@ function renderStage() {
     refs.alert.hidden = !v; refs.stats.hidden = Boolean(v); refs.note.hidden = Boolean(v);
   });
   put(refs, 'relink', Boolean(alert) && job.kind === 'http', (v) => { refs.relink.hidden = !v; });
+  put(refs, 'tools', needsTool(job), (v) => { refs.tools.hidden = !v; });
   put(refs, 'note', stageNote(job), (v) => { refs.note.textContent = v; refs.note.title = v; });
   const action = job.status === 'completed' ? { label: 'Open', icon: 'open', act: 'open' }
     : RUNNING.has(job.status) ? { label: job.status === 'waiting' ? 'Pause' : job.status === 'seeding' ? 'Stop seeding' : 'Pause', icon: 'pause', act: 'pause' }
@@ -437,12 +491,12 @@ function updateScenes(job) {
   const detail = state.detail && state.detail.job === job.id ? state.detail : null;
   if (job.kind === 'http' && detail && detail.segments && detail.segments.length) lanes = detail.segments.map((segment) => fmt.fraction(segment.done, segment.size));
   else if (job.kind === 'torrent') lanes = new Array(Math.max(1, Math.min(8, job.peers || 1))).fill(0);
-  else lanes = new Array(Math.max(1, job.connections || 1)).fill(fmt.fraction(job.done, job.total));
+  else lanes = new Array(Math.max(1, job.connections || 1)).fill(progressOf(job));
   midnight.update({
     active: job.status === 'downloading' && job.rate > 0,
     done: job.status === 'completed' || job.status === 'seeding',
     failed: job.status === 'error',
-    progress: job.status === 'completed' ? 1 : fmt.fraction(job.done, job.total),
+    progress: job.status === 'completed' ? 1 : progressOf(job),
     lanes,
     rate: job.rate,
   });
@@ -462,24 +516,50 @@ function applyMotion() {
 const INSPECTOR_TABS = {
   http: [['overview', 'Overview'], ['connections', 'Connections'], ['sources', 'Sources']],
   torrent: [['overview', 'Overview'], ['files', 'Files'], ['peers', 'Peers'], ['trackers', 'Trackers']],
+  // Streams have no connection lanes or mirrors to list, so they only get the overview.
+  hls: [['overview', 'Overview']],
+  media: [['overview', 'Overview']],
 };
 
 function fact(label, value) {
   return `<dt>${label}</dt><dd>${value}</dd>`;
 }
 
+function copyButton(act = 'copy') {
+  return `<button class="btn subtle" type="button" data-inspect="${act}">Copy</button>`;
+}
+
 function inspectorOverview(job, detail) {
   const rows = [];
-  const linkLabel = job.kind === 'torrent' ? (job.url.startsWith('magnet:') ? 'Magnet' : 'Torrent') : 'Link';
-  const linkValue = job.kind === 'torrent' && !job.url.startsWith('magnet:') ? escapeHtml(job.name) : `<span class="mono">${escapeHtml(job.url)}</span>`;
-  rows.push(fact(linkLabel, `${linkValue}<button class="btn subtle" type="button" data-inspect="copy">Copy</button>`));
+  const mono = (text) => `<span class="mono">${escapeHtml(text)}</span>`;
+  if (job.kind === 'media') {
+    rows.push(fact('Page', `${mono(linkOf(job))}${copyButton()}<button class="btn subtle" type="button" data-inspect="open-page">Open</button>`));
+    if (job.url && job.url !== linkOf(job)) rows.push(fact('Link', mono(job.url)));
+  } else if (job.kind === 'hls') {
+    rows.push(fact('Stream', `${mono(job.url)}${copyButton()}`));
+    if (job.page) rows.push(fact('Page', `${mono(job.page)}<button class="btn subtle" type="button" data-inspect="open-page">Open</button>`));
+  } else {
+    const linkLabel = job.kind === 'torrent' ? (job.url.startsWith('magnet:') ? 'Magnet' : 'Torrent') : 'Link';
+    const linkValue = job.kind === 'torrent' && !job.url.startsWith('magnet:') ? escapeHtml(job.name) : mono(job.url);
+    rows.push(fact(linkLabel, `${linkValue}${copyButton()}`));
+  }
   rows.push(fact('Saved to', `${escapeHtml(job.path)}<button class="btn subtle" type="button" data-inspect="reveal">Show in folder</button>`));
-  const problem = job.status === 'error' ? job.error : job.detail;
-  rows.push(fact('Status', `${escapeHtml(statusWord(job))}${problem ? ` · ${escapeHtml(problem)}` : ''}`));
+  // A stream's segment progress has its own row below, so the status line does not repeat it.
+  const problem = job.status === 'error' ? job.error : job.kind === 'hls' && job.status !== 'waiting' && /^segment/i.test(job.detail || '') ? '' : job.detail;
+  const toolButton = needsTool(job) ? '<button class="btn subtle" type="button" data-inspect="tools">Open video tool settings</button>' : '';
+  const statusText = isMerging(job) ? escapeHtml(job.detail) : `${escapeHtml(statusWord(job))}${problem ? ` · ${escapeHtml(problem)}` : ''}`;
+  rows.push(fact('Status', `${statusText}${toolButton}`));
   rows.push(fact('Added', escapeHtml(fmt.dateTime(job.added))));
   if (job.kind === 'http') {
     rows.push(fact('Resume', job.status === 'completed' ? 'Not needed' : job.resumable ? 'Supported. Safe to pause or lose the connection.' : job.done > 0 || job.status === 'downloading' ? 'Not confirmed by this server. An interruption restarts the file.' : 'Checked when the download starts.'));
     if (job.hasHash) rows.push(fact('Checksum', job.hashVerified ? 'Verified' : `Will be verified when the file is complete <span class="mono">${escapeHtml(detail?.expectedHash || '')}</span>`));
+  } else if (job.kind === 'hls') {
+    const segments = segmentsOf(job);
+    if (segments) rows.push(fact('Segments', job.status === 'completed' ? `${segments.total} joined into one file` : `${segments.done} of ${segments.total} saved · size is an estimate until the last one`));
+    rows.push(fact('Resume', job.status === 'completed' ? 'Not needed' : 'Finished segments are kept. Pausing or losing the connection continues from the next one.'));
+  } else if (job.kind === 'media') {
+    rows.push(fact('Tool', 'yt-dlp, with ffmpeg joining video and sound'));
+    rows.push(fact('Resume', job.status === 'completed' ? 'Not needed' : 'The part already saved is kept and continued.'));
   } else {
     if (detail?.infoHash) rows.push(fact('Info hash', `<span class="mono">${escapeHtml(detail.infoHash)}</span>`));
     const ratio = job.done > 0 ? (job.uploaded / job.done).toFixed(2) : '0.00';
@@ -561,7 +641,7 @@ function renderInspector() {
   if (!job || !state.inspectorOpen) { panel.hidden = true; root.dataset.inspector = 'off'; return; }
   panel.hidden = false;
   root.dataset.inspector = 'on';
-  const tabs = INSPECTOR_TABS[job.kind];
+  const tabs = INSPECTOR_TABS[job.kind] || INSPECTOR_TABS.http;
   if (!tabs.some(([id]) => id === state.inspectorTab)) state.inspectorTab = 'overview';
   const bar = $('#inspector-tabs');
   const tabKey = `${job.kind}|${state.inspectorTab}`;
@@ -731,7 +811,9 @@ async function perform(action, id, anchor) {
   if (action === 'pause' || action === 'start') await jobsCommand(action, [id]);
   else if (action === 'reveal') await run('reveal', { job: id });
   else if (action === 'open') await run('open', { job: id });
-  else if (action === 'copy') { if (await run('copy', { text: job.url })) toast('Link copied', { kind: 'ok', timeout: 2200 }); }
+  else if (action === 'copy') { if (await run('copy', { text: linkOf(job) })) toast('Link copied', { kind: 'ok', timeout: 2200 }); }
+  else if (action === 'open-page') await run('openUrl', { url: linkOf(job) });
+  else if (action === 'tools') openSettings(TOOLS_PANE);
   else if (action === 'relink') openLinkDialog(job);
   else if (action === 'details') toggleDetails(id);
   else if (action === 'remove') confirmRemove([id]);
@@ -788,8 +870,9 @@ function openMenu(x, y, ids) {
     if (single.status === 'completed' || single.status === 'seeding') add('Open', 'open', () => perform('open', single.id));
     add('Details', 'info', () => { if (state.cursor !== single.id) select(single.id); setInspector(true); refreshDetail(); });
     add('Show in folder', 'folder', () => perform('reveal', single.id));
-    add(single.kind === 'torrent' ? 'Copy magnet or name' : 'Copy link', 'copy', () => perform('copy', single.id));
+    add(single.kind === 'torrent' ? 'Copy magnet or name' : single.kind === 'media' ? 'Copy page link' : 'Copy link', 'copy', () => perform('copy', single.id));
     if (single.kind === 'http' && single.status !== 'completed') add('Change link or mirrors', 'layers', () => openLinkDialog(single));
+    if (needsTool(single)) add('Video tool settings', 'settings', () => openSettings(TOOLS_PANE));
   }
   items.push(null);
   add(jobs.length === 1 ? 'Remove from list' : `Remove ${jobs.length} downloads`, 'trash', () => confirmRemove(jobs.map((job) => job.id)), { danger: true });
@@ -823,6 +906,8 @@ function showDialog(dialog) {
 function showError(element, message) {
   element.textContent = message || '';
   element.hidden = !message;
+  // A missing video tool is fixed in Settings, so the add dialog offers the way there.
+  if (element.id === 'add-error') $('#add-tools-row').hidden = !(message && TOOL_HINT.test(message));
 }
 
 // ---- add download
@@ -839,16 +924,38 @@ function parseLinks(text) {
   return { web, magnets, unknown };
 }
 
+/** A link whose path ends in .m3u8 is a stream playlist (the query string does not count). */
+function isPlaylist(url) {
+  try { return new URL(url).pathname.toLowerCase().endsWith('.m3u8'); } catch (error) { return false; }
+}
+
+/** What a single web link will be added as: a file, a page video (yt-dlp) or a stream playlist. */
+function addKind(web) {
+  if (web.length !== 1) return 'file';
+  if (isPlaylist(web[0])) return 'hls';
+  return $('[name="add-kind"]:checked')?.value === 'media' ? 'media' : 'file';
+}
+
 function updateAddForm() {
   const { web, magnets, unknown } = parseLinks($('#add-links').value);
   const parts = [];
-  if (web.length) parts.push(fmt.plural(web.length, 'web link'));
+  const playlists = web.filter(isPlaylist).length;
+  if (web.length - playlists) parts.push(fmt.plural(web.length - playlists, 'web link'));
+  if (playlists) parts.push(fmt.plural(playlists, 'stream playlist'));
   if (magnets.length) parts.push(fmt.plural(magnets.length, 'magnet link'));
   if (unknown.length) parts.push(`${fmt.plural(unknown.length, 'line')} not recognised`);
   $('#add-summary').textContent = parts.length ? parts.join(' · ') : 'Web links (http, https) and magnet links are recognised automatically.';
   const singleWeb = web.length === 1 && !magnets.length && !unknown.length && !addTorrent;
+  const kind = singleWeb ? addKind(web) : 'file';
+  // The video-page choice only makes sense for exactly one web link; a playlist link is recognised by itself.
+  $('#add-kind-field').hidden = !singleWeb;
+  $('#add-kind-choice').hidden = kind === 'hls';
+  $('#add-kind-hint').hidden = kind !== 'hls';
+  $('#add-kind-label').textContent = kind === 'hls' ? 'Stream playlist (.m3u8)' : 'This link is';
   $('#add-name-field').hidden = !singleWeb;
-  $('#add-more').hidden = !singleWeb;
+  $('#add-name-label').textContent = kind === 'file' ? 'File name' : 'Title';
+  $('#add-name').placeholder = kind === 'file' ? 'Keep the name the server suggests' : 'Keep the title the stream or page gives';
+  $('#add-more').hidden = !singleWeb || kind !== 'file';
   const ready = Boolean(addTorrent) || ((web.length || magnets.length) && !unknown.length);
   $('#add-start').disabled = !ready;
   $('#add-paused').disabled = !ready;
@@ -902,6 +1009,7 @@ function openAdd({ text = '', torrent = null } = {}) {
   $('#add-mirrors').value = '';
   $('#add-connections').value = '0';
   $('#add-more').open = false;
+  $$('[name="add-kind"]').forEach((radio) => { radio.checked = radio.value === 'file'; });
   showError($('#add-error'), '');
   addTorrent = null;
   renderAddTorrent();
@@ -925,9 +1033,18 @@ async function submitAdd(start) {
       added += 1; lastId = reply.job;
     } catch (error) { problems.push(error.message); }
   }
-  const urls = [...web, ...magnets];
+  // Stream playlists and page videos have their own command; everything else goes through the normal add.
+  const single = web.length === 1 && !magnets.length;
+  const streams = web.filter((url) => isPlaylist(url) || (single && addKind(web) === 'media'));
+  for (const url of streams) {
+    const title = single ? $('#add-name').value.trim() : '';
+    try {
+      const reply = await call('addStream', { url, kind: isPlaylist(url) ? 'hls' : 'media', ...(title ? { title } : {}), dir, start });
+      added += 1; lastId = reply.job;
+    } catch (error) { problems.push(error.message); }
+  }
+  const urls = [...web.filter((url) => !streams.includes(url)), ...magnets];
   if (urls.length) {
-    const single = web.length === 1 && !magnets.length;
     try {
       const reply = await call('add', {
         urls, dir, start,
@@ -993,6 +1110,42 @@ function syncDependents() {
   $('#set-port').disabled = !$('#set-incoming').checked;
 }
 
+// ---- video tools (Settings, Browser and video)
+const TOOL_INFO = [
+  { key: 'ytdlp', name: 'yt-dlp', command: 'winget install yt-dlp.yt-dlp', why: 'Saves video pages such as YouTube.', missing: 'Without it, video pages cannot be added.' },
+  { key: 'ffmpeg', name: 'ffmpeg', command: 'winget install Gyan.FFmpeg', why: 'Joins video and sound into one file.', missing: 'Without it, a video page is saved as one combined file, often in lower quality.' },
+];
+
+function toolMarkup(info, tool) {
+  if (tool.found) {
+    const detail = [tool.version, tool.path].filter(Boolean);
+    return `<div class="tool" data-found="true">
+      <div class="tool-head"><b>${info.name}</b><span class="state" data-status="completed">${icon('check')}<span>Found${tool.version ? ` · ${escapeHtml(tool.version)}` : ''}</span></span></div>
+      ${tool.path ? `<p class="tool-path mono" title="${escapeHtml(tool.path)}">${escapeHtml(tool.path)}</p>` : ''}
+      ${detail.length ? '' : `<p class="hint">${info.why}</p>`}
+    </div>`;
+  }
+  return `<div class="tool" data-found="false">
+    <div class="tool-head"><b>${info.name}</b><span class="state" data-status="waiting">${icon('alert')}<span>Not installed</span></span></div>
+    <p class="hint">${info.why} ${info.missing}</p>
+    <div class="tool-cmd"><code class="mono" title="Run this in a terminal">${info.command}</code><button class="btn subtle" type="button" data-copy="${info.command}">${icon('copy')}Copy</button></div>
+  </div>`;
+}
+
+/** Asks the engine which tools it finds. Looked up on every call, so "Check again" sees a fresh install. */
+async function loadTools() {
+  const box = $('#tools-box');
+  const button = $('#tools-check');
+  button.disabled = true;
+  try {
+    const tools = await call('getTools');
+    box.innerHTML = TOOL_INFO.map((info) => toolMarkup(info, tools[info.key] || { found: false })).join('');
+  } catch (error) {
+    box.innerHTML = '<div class="tool"><p class="hint">Delta could not check for the video tools. Try again in a moment.</p></div>';
+  }
+  button.disabled = false;
+}
+
 function openSettings(pane = 'General') {
   const s = state.settings;
   if (!s) return;
@@ -1026,6 +1179,8 @@ function openSettings(pane = 'General') {
   $('#about-version').textContent = state.version;
   syncDependents();
   showError($('#settings-error'), '');
+  $('#tools-box').innerHTML = '<div class="tool"><p class="hint">Looking for yt-dlp and ffmpeg…</p></div>';
+  loadTools();
   showPane(pane);
   showDialog(settingsDialog);
   settingsDialog.focus();
@@ -1211,6 +1366,13 @@ function wire() {
     const reply = await run('pickFolder', { current: $('#set-dir').value });
     if (reply?.path) $('#set-dir').value = reply.path;
   });
+  $('#tools-check').addEventListener('click', loadTools);
+  $('#tools-box').addEventListener('click', async (event) => {
+    const text = event.target.closest('[data-copy]')?.dataset.copy;
+    if (text && await run('copy', { text })) toast('Command copied. Paste it in a terminal.', { kind: 'ok', timeout: 2600 });
+  });
+  $('#add-open-tools').addEventListener('click', () => { addDialog.close(); openSettings(TOOLS_PANE); });
+  $$('[name="add-kind"]').forEach((radio) => radio.addEventListener('change', updateAddForm));
   $('#set-export-json').addEventListener('click', () => exchange('export', { format: 'json' }));
   $('#set-export-csv').addEventListener('click', () => exchange('export', { format: 'csv' }));
   $('#set-import').addEventListener('click', () => exchange('import'));

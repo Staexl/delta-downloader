@@ -26,64 +26,129 @@ static void name_instance(void) {
     swprintf(g_mutex_name, 96, L"Local\\DeltaDownloader.Instance.v1.%ls", tag);
 }
 
-#include "native_json.h"
 #include "open_argument.h"
+#include "request.h"
+#include "ytdlp.h"
 
-/* Chrome/Edge native messaging host: one framed JSON request {"url":"..."} on stdin, one reply on stdout.
-   Chrome starts it with only the extension origin (and --parent-window); tests may add "--state <folder>",
-   which is passed on to an instance this host has to start, so it never touches the owner's real data. */
-enum { HOST_INVALID, HOST_DELIVERED, HOST_REFUSED, HOST_STARTED, HOST_UNRESPONSIVE, HOST_NOT_STARTED };
+/* Chrome/Edge native messaging host (protocol v2, docs\GRABBERS_2.1.md sections 1 and 2): one framed JSON request
+   on stdin, one reply on stdout. Chrome starts it with only the extension origin (and --parent-window); tests may
+   add "--state <folder>", which is passed on to an instance this host has to start, so it never touches the
+   owner's real data. Links and cookies never go on a command line: a running Delta gets the request through
+   WM_COPYDATA, and a Delta this host starts gets it the same way once its window is up. */
+enum { HOST_INVALID, HOST_ADDED, HOST_STARTED, HOST_PONG, HOST_REFUSED, HOST_NEEDS_TOOL, HOST_UNRESPONSIVE, HOST_NOT_STARTED };
+
+static const struct { const char *code, *message; } HOST_REPLIES[] = {
+    [HOST_INVALID] = { "invalid", "Delta can't use this link." },
+    [HOST_ADDED] = { "added", "Sent to Delta." },
+    [HOST_STARTED] = { "started", "Delta opened with your download." },
+    [HOST_PONG] = { "pong", "Delta " DD_VERSION_TEXT },
+    [HOST_REFUSED] = { "refused", "Delta could not add this download." },
+    [HOST_NEEDS_TOOL] = { "needs-tool", "Video pages need yt-dlp. Install it with: winget install yt-dlp.yt-dlp" },
+    [HOST_UNRESPONSIVE] = { "unresponsive", "Delta is open but not answering. Try again in a moment." },
+    [HOST_NOT_STARTED] = { "not-started", "Delta could not be started. Open it once from its own folder." },
+};
+
+/* Whether yt-dlp and ffmpeg are installed, for the ping reply (docs\GRABBERS_2.1.md section 4.2). Lookups only:
+   the ping never starts a program. */
+static void ping_tools(int *ytdlp, int *ffmpeg) {
+    YtTools tools;
+    ytdlp_tools(&tools, 0);
+    *ytdlp = tools.ytdlp_found;
+    *ffmpeg = tools.ffmpeg_found;
+}
 
 static int state_argument_ok(const wchar_t *state) {
     size_t length = wcslen(state);
     return length && length < DD_PATH_LEN && !wcschr(state, L'"') && state[length - 1] != L'\\';
 }
 
+/* Starts Delta with no link on its command line (only the test's --state) and waits up to 20 s for its window. */
+static HWND start_delta(const wchar_t *state) {
+    wchar_t exe[DD_PATH_LEN], command[2 * DD_PATH_LEN + 32];
+    DWORD length = GetModuleFileNameW(NULL, exe, DD_PATH_LEN);
+    if (!length || length >= DD_PATH_LEN) return NULL;
+    /* state holds no quote and does not end in a backslash, so it cannot end the quoted argument early. */
+    int written = state ? swprintf(command, sizeof(command) / sizeof(*command), L"\"%ls\" --state \"%ls\"", exe, state)
+        : swprintf(command, sizeof(command) / sizeof(*command), L"\"%ls\"", exe);
+    STARTUPINFOW si = { .cb = sizeof(si) };
+    PROCESS_INFORMATION pi = {0};
+    if (written <= 0 || !CreateProcessW(exe, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) return NULL;
+    CloseHandle(pi.hThread);
+    AllowSetForegroundWindow(pi.dwProcessId);
+    HWND window = NULL;
+    for (int i = 0; i < 200 && !window; ++i) {
+        window = FindWindowW(g_window_class, NULL);
+        /* The new process quits early when another Delta got there first; that one's window then counts. */
+        if (!window && WaitForSingleObject(pi.hProcess, 100) == WAIT_OBJECT_0) { window = FindWindowW(g_window_class, NULL); break; }
+    }
+    CloseHandle(pi.hProcess);
+    return window;
+}
+
+/* Hands a validated request to the running Delta, or starts one first. */
+static int deliver_request(const DDRequest *request, const wchar_t *state) {
+    wchar_t *payload = request_serialize(request);
+    if (!payload) return HOST_REFUSED;
+    size_t bytes = (wcslen(payload) + 1) * sizeof(wchar_t);
+    if (bytes > DD_REQUEST_COPY_MAX) { free(payload); return HOST_INVALID; }
+    HWND window = FindWindowW(g_window_class, NULL);
+    int started = !window;
+    if (started && !(window = start_delta(state))) { free(payload); return HOST_NOT_STARTED; }
+    COPYDATASTRUCT data = { .dwData = DD_REQUEST_COPYDATA, .cbData = (DWORD)bytes, .lpData = payload };
+    DWORD_PTR result = 0;
+    int outcome;
+    if (!SendMessageTimeoutW(window, WM_COPYDATA, 0, (LPARAM)&data, SMTO_ABORTIFHUNG, 5000, &result)) outcome = HOST_UNRESPONSIVE;
+    else if (result == DD_REQUEST_ADDED) outcome = started ? HOST_STARTED : HOST_ADDED;
+    else if (result == DD_REQUEST_INVALID) outcome = HOST_INVALID;
+    else if (result == DD_REQUEST_NEEDS_TOOL) outcome = HOST_NEEDS_TOOL;
+    else outcome = HOST_REFUSED;   /* 2, or 0 from a build that does not know this hand-off */
+    free(payload);
+    /* A download Chrome handed over by itself must not pull Delta in front of the page. */
+    if ((outcome == HOST_ADDED || outcome == HOST_STARTED) && request->source != DD_SOURCE_CAPTURE) {
+        if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
+        SetForegroundWindow(window);
+    }
+    return outcome;
+}
+
+static void write_reply(const char *text) {
+    uint32_t length = (uint32_t)strlen(text);
+    fwrite(&length, 1, 4, stdout);
+    fwrite(text, 1, length, stdout);
+    fflush(stdout);
+}
+
 static int native_host(int argc, wchar_t **argv) {
     uint32_t length = 0;
     char *data = NULL;
-    wchar_t url[DD_URL_LEN], exe[DD_PATH_LEN], command[DD_URL_LEN + 2 * DD_PATH_LEN + 96];
     const wchar_t *state = NULL;
     int outcome = HOST_INVALID, state_ok = 1;
+    DDRequest request;
+    ZeroMemory(&request, sizeof(request));
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
     for (int i = 1; i < argc; ++i) if (!wcscmp(argv[i], L"--state")) { state = i + 1 < argc ? argv[i + 1] : L""; state_ok = state_argument_ok(state); }
     /* A bad frame length is answered too (without reading the body) so the extension shows a reason. */
-    if (fread(&length, 1, 4, stdin) == 4 && length && length <= 65536 && state_ok && (data = calloc((size_t)length + 1, 1)) != NULL) {
-        if (fread(data, 1, length, stdin) == length && !memchr(data, 0, length) && json_url(data, url, DD_URL_LEN)) {
-            int delivery = send_to_running(url);
-            if (delivery > 0) {
-                outcome = delivery == 1 ? HOST_DELIVERED : HOST_REFUSED;
-            } else if (delivery < 0) {
-                outcome = HOST_UNRESPONSIVE;   /* a window exists but did not answer: do not start a second app */
-            } else {
-                STARTUPINFOW si = { .cb = sizeof(si) };
-                PROCESS_INFORMATION pi = {0};
-                int written;
-                GetModuleFileNameW(NULL, exe, DD_PATH_LEN);
-                /* url and state hold no quote and no backslash at the end, so neither can end the quoted argument early. */
-                if (state) written = swprintf(command, sizeof(command) / sizeof(*command), L"\"%ls\" --add \"%ls\" --state \"%ls\"", exe, url, state);
-                else written = swprintf(command, sizeof(command) / sizeof(*command), L"\"%ls\" --add \"%ls\"", exe, url);
-                if (written > 0 && CreateProcessW(exe, command, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
-                    CloseHandle(pi.hThread);
-                    CloseHandle(pi.hProcess);
-                    outcome = HOST_STARTED;
-                } else outcome = HOST_NOT_STARTED;
-            }
-        }
+    if (fread(&length, 1, 4, stdin) == 4 && length && length <= DD_REQUEST_FRAME_MAX && state_ok && (data = malloc(length)) != NULL
+        && fread(data, 1, length, stdin) == length && request_parse_utf8(data, length, &request)) {
+        outcome = request.action == DD_ACTION_PING ? HOST_PONG : deliver_request(&request, state);
     }
     free(data);
-    const char *reply = outcome == HOST_DELIVERED ? "{\"ok\":true,\"message\":\"Sent to Delta.\"}"
-        : outcome == HOST_STARTED ? "{\"ok\":true,\"message\":\"Starting Delta. The link will be added when it opens.\"}"
-        : outcome == HOST_REFUSED ? "{\"ok\":false,\"message\":\"Delta did not add this link. It may already be in the list.\"}"
-        : outcome == HOST_NOT_STARTED ? "{\"ok\":false,\"message\":\"Delta could not be started. Open it once from its own folder.\"}"
-        : outcome == HOST_UNRESPONSIVE ? "{\"ok\":false,\"message\":\"Delta is open but not answering. Try again in a moment.\"}"
-        : "{\"ok\":false,\"message\":\"Use a valid HTTP, HTTPS or magnet link.\"}";
-    length = (uint32_t)strlen(reply);
-    fwrite(&length, 1, 4, stdout);
-    fwrite(reply, 1, length, stdout);
-    fflush(stdout);
-    return outcome == HOST_DELIVERED || outcome == HOST_STARTED ? 0 : 1;
+    char reply[512];
+    if (outcome == HOST_PONG) {
+        int ytdlp, ffmpeg;
+        ping_tools(&ytdlp, &ffmpeg);
+        snprintf(reply, sizeof(reply), "{\"ok\":true,\"code\":\"pong\",\"message\":\"%s\",\"version\":\"" DD_VERSION_TEXT "\","
+            "\"running\":%s,\"tools\":{\"ytdlp\":%s,\"ffmpeg\":%s}}", HOST_REPLIES[HOST_PONG].message,
+            FindWindowW(g_window_class, NULL) ? "true" : "false", ytdlp ? "true" : "false", ffmpeg ? "true" : "false");
+    } else {
+        int ok = outcome == HOST_ADDED || outcome == HOST_STARTED;
+        snprintf(reply, sizeof(reply), "{\"ok\":%s,\"code\":\"%s\",\"message\":\"%s\"}", ok ? "true" : "false",
+            HOST_REPLIES[outcome].code, HOST_REPLIES[outcome].message);
+    }
+    request_free(&request);
+    write_reply(reply);
+    return outcome == HOST_ADDED || outcome == HOST_STARTED || outcome == HOST_PONG ? 0 : 1;
 }
 
 /* Hands a link to the running instance. Returns 0 when there is none, 1 on success, 2 when it refused the link,

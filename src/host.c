@@ -1,6 +1,7 @@
 /* Application window. Hosts the WebView2 interface and relays messages between
  * the page and the engine bridge. All WebView2 calls stay on this (STA) thread. */
 #include "bridge.h"
+#include "request.h"
 #include "wv2.h"
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -515,6 +516,21 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
         return 0;
     case WM_COPYDATA: {
         const COPYDATASTRUCT *data = (const COPYDATASTRUCT *)lparam;
+        if (data && data->dwData == DD_REQUEST_COPYDATA) {
+            /* A browser request from the native-messaging host: NUL-terminated UTF-16 JSON, validated again by
+               the bridge. Any process can send this message, so nothing in it is trusted. */
+            if (!data->lpData || data->cbData < 2 * sizeof(wchar_t) || data->cbData > DD_REQUEST_COPY_MAX
+                || data->cbData % sizeof(wchar_t)) return DD_REQUEST_INVALID;
+            size_t count = data->cbData / sizeof(wchar_t);
+            const wchar_t *source = data->lpData;
+            if (source[count - 1] || wmemchr(source, 0, count - 1)) return DD_REQUEST_INVALID;
+            wchar_t *text = malloc(data->cbData);
+            if (!text) return DD_REQUEST_REFUSED;
+            wmemcpy(text, source, count);
+            LRESULT outcome = bridge_external_request(window, text);
+            free(text);
+            return outcome;
+        }
         if (!data || data->dwData != COPYDATA_ADD || !data->lpData || data->cbData < sizeof(wchar_t)
             || data->cbData > DD_URL_LEN * sizeof(wchar_t)) return 0;
         wchar_t text[DD_URL_LEN];

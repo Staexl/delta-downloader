@@ -262,7 +262,7 @@ static int http_announce(TrackerClient *client, int event, TrackerResult *result
 
     int ok = 0;
     DWORD access = tor_loopback_mode() ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_DEFAULT_PROXY;
-    HINTERNET session = WinHttpOpen(L"DeltaDownloader/2.0", access, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET session = WinHttpOpen(L"DeltaDownloader/2.1", access, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     HINTERNET connection = NULL;
     HINTERNET request = NULL;
     uint8_t *body = NULL;

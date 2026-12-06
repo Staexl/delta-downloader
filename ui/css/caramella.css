@@ -281,3 +281,8 @@ html[data-motion="reduced"][data-theme="caramella"] .row:hover { transform: none
 @media (prefers-reduced-motion: reduce) {
   [data-theme="caramella"] .row:hover { transform: none; }
 }
+
+/* video tools (Settings): ink-outlined card, white command strip */
+[data-theme="caramella"] .tools { border: 2px solid var(--ink); border-radius: 12px; background: var(--panel); }
+[data-theme="caramella"] .tool + .tool { border-top: 2px solid rgba(53, 17, 73, .16); }
+[data-theme="caramella"] .tool-cmd code { border: 1.5px solid var(--ink); border-radius: 8px; background: #fff; }

@@ -12,8 +12,14 @@ Writes exactly two things:
 No administrator access, nothing in HKLM, no browser setting is changed. -Uninstall removes those keys and the file.
 -DryRun prints what would be written or removed and changes nothing.
 
+-MachineWide also writes the same two keys under HKLM\SOFTWARE (run PowerShell as administrator). Chrome 158 and
+later no longer find a per-user (HKCU) host for an extension loaded with "Load unpacked": the extension then says
+"Delta is not connected to this browser yet" and chrome_debug.log says "Can't find manifest for native messaging
+host com.delta.downloader". The machine-wide keys fix that. -Uninstall -MachineWide removes them again.
+
 .EXAMPLE
 ./install-browser.ps1 -ExtensionId abcdefghijklmnopabcdefghijklmnop
+./install-browser.ps1 -ExtensionId abcdefghijklmnopabcdefghijklmnop -MachineWide     # as administrator
 ./install-browser.ps1 -ExtensionId abcdefghijklmnopabcdefghijklmnop -DryRun
 ./install-browser.ps1 -Uninstall
 #>
@@ -23,6 +29,8 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Remove')][switch]$Uninstall,
     # The Delta executable the browser should start. Default: submission\DeltaDownloader.exe next to this script.
     [Parameter(ParameterSetName = 'Install')][string]$ExePath,
+    # Also register under HKLM (needs administrator). Required for unpacked extensions in Chrome 158 and later.
+    [switch]$MachineWide,
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
@@ -33,6 +41,11 @@ $keys = @(
     "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$hostName",
     "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$hostName"
 )
+if ($MachineWide) {
+    $keys += "HKLM:\SOFTWARE\Google\Chrome\NativeMessagingHosts\$hostName", "HKLM:\SOFTWARE\Microsoft\Edge\NativeMessagingHosts\$hostName"
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $admin -and -not $DryRun) { throw '-MachineWide writes to HKLM: run PowerShell as administrator (right-click, Run as administrator) and try again.' }
+}
 
 if ($Uninstall) {
     foreach ($key in $keys) {
@@ -67,6 +80,7 @@ if ($DryRun) {
 }
 [System.IO.File]::WriteAllText($manifestPath, $json, (New-Object System.Text.UTF8Encoding($false)))
 foreach ($key in $keys) { New-Item -Path $key -Force | Out-Null; Set-Item -LiteralPath $key -Value $manifestPath }
-Write-Host 'Delta is connected to this extension for Chrome and Edge (current user). No administrator access was needed.'
+if ($MachineWide) { Write-Host 'Delta is connected to this extension for Chrome and Edge (current user and machine-wide).' }
+else { Write-Host 'Delta is connected to this extension for Chrome and Edge (current user). No administrator access was needed.' }
 Write-Host "Manifest: $manifestPath"
 Write-Host "Delta:    $exe"

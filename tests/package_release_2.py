@@ -1,10 +1,10 @@
-"""Build Delta_Downloader_2.0.0.zip from a finished 2.0 build.
+"""Build Delta_Downloader_<version>.zip from a finished 2.x build (the version comes from src/delta.h).
 
     python tests/package_release_2.py [--exe PATH] [--out DIR] [--force] [--trial]
 
 Contents (as for 1.3.0: the exe next to the source and the test harnesses): DeltaDownloader.exe, the
 documents, src, ui, assets, browser-extension, the build scripts, the tests for the "How to verify" list,
-the minimum of the WebView2 SDK needed to build, evidence/release-2.0 and SHA256-MANIFEST.json, which lists
+the minimum of the WebView2 SDK needed to build, evidence/release-2.0 and release-2.1 and SHA256-MANIFEST.json, which lists
 the SHA-256 of everything else in the zip.
 
 The default output folder is the project root. An existing zip there is only replaced with --force.
@@ -21,10 +21,10 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 root = Path(__file__).resolve().parents[1]
-VERSION = '2.0.0'
+VERSION = re.search(r'#define DD_VERSION_TEXT "([^"]+)"', (root / 'src' / 'delta.h').read_text(encoding='utf-8')).group(1)
 FIXED_FILES = [
     'README.md', 'PRODUCT.md', 'DESIGN.md', 'build.ps1', 'package.ps1', 'install-browser.ps1',
-    'docs/RELEASE_NOTES.md', 'docs/BROWSER_SETUP.md', 'docs/TORRENT.md',
+    'docs/RELEASE_NOTES.md', 'docs/BROWSER_SETUP.md', 'docs/TORRENT.md', 'docs/MOTION.md',
     'third_party/webview2/sdk/build/native/x64/WebView2Loader.dll',
     'third_party/webview2/sdk/LICENSE.txt', 'third_party/webview2/sdk/NOTICE.txt',
 ]
@@ -36,8 +36,11 @@ TEST_FILES = [
     'run_integration.py', 'run_state_regression.py', 'run_review_engine.py', 'run_recovery.py', 'run_torrent.py',
     'run_native_host.py', 'run_open_mode.py', 'run_https.py', 'run_review_concurrency.py', 'capture_ui.mjs',
     'build_review_tests.ps1', 'build_torrent_tests.ps1', 'build_associations_test.ps1', 'package_release_2.py',
+    # 2.1: browser requests, streams and video pages
+    'browser_requests_harness.c', 'run_browser_requests.py', 'streams_harness.c', 'run_streams.py', 'hls_test.c', 'ytdlp_test.c',
+    'ytdlp_stub.c', 'hls_fixture.py', 'build_media_tests.ps1',
 ]
-TREES = ['src', 'ui', 'assets', 'browser-extension', 'tests/app', 'third_party/webview2/sdk/build/native/include']   # tests/app may not exist
+TREES = ['src', 'ui', 'assets', 'browser-extension', 'tests/app', 'tests/browser', 'third_party/webview2/sdk/build/native/include']   # tests/app may not exist
 EVIDENCE_SUFFIXES = {'.json', '.md', '.log', '.png', '.jpg', '.txt'}
 SKIP_NAMES = {'com.delta.downloader.json'}   # generated per machine by install-browser.ps1
 SKIP_SUFFIXES = {'.o', '.pyc', '.exe', '.obj', '.res'}
@@ -86,7 +89,7 @@ def inside(path, folder):
 
 def main():
     parser = argparse.ArgumentParser(description='Package Delta Downloader ' + VERSION)
-    parser.add_argument('--exe', default=str(root / 'build' / 'DeltaDownloader-2.0.0.exe'))
+    parser.add_argument('--exe', default=str(root / 'build' / ('DeltaDownloader-%s.exe' % VERSION)))
     parser.add_argument('--out', default=None, help='output folder (default: the project root)')
     parser.add_argument('--force', action='store_true', help='replace an existing zip in the project root')
     parser.add_argument('--trial', action='store_true', help='write into build\\package-trial instead')
@@ -110,8 +113,8 @@ def main():
     if not exe.is_file():
         fail('executable not found: ' + str(exe))
     found = file_version(exe)
-    if found is None or found[:3] != (2, 0, 0):
-        fail('file version of %s is %s, expected 2.0.0.x' % (exe.name, '.'.join(map(str, found)) if found else 'missing'))
+    if found is None or found[:3] != tuple(int(n) for n in VERSION.split('.')):
+        fail('file version of %s is %s, expected %s.x' % (exe.name, '.'.join(map(str, found)) if found else 'missing', VERSION))
 
     # Stored as DeltaDownloader.exe, the name 1.3.0 shipped under, so replacing the old file in place keeps
     # the browser and magnet/.torrent registrations pointing at it.
@@ -145,18 +148,20 @@ def main():
                    'browser-extension/popup.html', 'browser-extension/popup.js', 'ui/index.html']:
         if needed not in seen:
             fail(needed + ' is missing')
-    evidence = root / 'evidence' / 'release-2.0'
-    evidence_files = sorted(p for p in evidence.rglob('*') if p.is_file() and p.suffix.lower() in EVIDENCE_SUFFIXES)
-    if not evidence_files:
-        fail('evidence/release-2.0 has no files')
+    evidence_files = []
+    for release in ('release-2.0', 'release-2.1'):
+        found_files = sorted(p for p in (root / 'evidence' / release).rglob('*') if p.is_file() and p.suffix.lower() in EVIDENCE_SUFFIXES)
+        if not found_files:
+            fail('evidence/%s has no files' % release)
+        evidence_files += found_files
     for p in evidence_files:
         add(p, p.relative_to(root).as_posix())
 
-    # The release notes must carry the 2.0.0 section, the README must describe 2.0.
-    if not re.search(r'^# Delta Downloader 2\.0\.0', (root / 'docs/RELEASE_NOTES.md').read_text(encoding='utf-8'), re.M):
-        fail('docs\\RELEASE_NOTES.md has no 2.0.0 section')
-    if '2.0' not in (root / 'README.md').read_text(encoding='utf-8').split('\n', 1)[0]:
-        fail('README.md does not describe 2.0')
+    # The release notes must carry this version's section, the README must describe this major.minor.
+    if not re.search(r'^# Delta Downloader ' + re.escape(VERSION), (root / 'docs/RELEASE_NOTES.md').read_text(encoding='utf-8'), re.M):
+        fail('docs\\RELEASE_NOTES.md has no %s section' % VERSION)
+    if VERSION.rsplit('.', 1)[0] not in (root / 'README.md').read_text(encoding='utf-8').split('\n', 1)[0]:
+        fail('README.md does not describe ' + VERSION)
 
     names = [zip_name for _, zip_name in entries]
     if len(set(names)) != len(names):
@@ -168,7 +173,7 @@ def main():
                 'executable_sha256': manifest_files[0]['sha256'],
                 'platform': 'Windows 10/11 x64 with the Microsoft Edge WebView2 Runtime',
                 'files': manifest_files,
-                'excluded': ['submission\\ (the 1.3.0 exe)', 'state folders and partial downloads', 'test payloads',
+                'excluded': ['submission\\ (the published exe, shipped here as DeltaDownloader.exe)', 'state folders and partial downloads', 'test payloads',
                              'intermediate builds', 'the per-machine native host file']}
     manifest_bytes = json.dumps(manifest, indent=2).encode('utf-8')
 

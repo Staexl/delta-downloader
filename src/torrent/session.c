@@ -810,6 +810,7 @@ void session_note_metadata_size(TorSession *session, int64_t size)
 }
 
 static void reset_metadata_fetch(TorSession *session);
+static void publish_selection(TorSession *session);
 
 int session_next_metadata_request(TorSession *session, Peer *peer)
 {
@@ -902,6 +903,13 @@ static void finish_metadata(TorSession *session)
     if (!session_init_meta(session, &meta, error, TOR_ERROR_LEN)) {
         meta_free(&meta);
         session_fail(session, error);
+        return;
+    }
+    if (InterlockedCompareExchange(&session->hold, 0, 0)) {
+        /* Only the list was asked for: publish it and stop before any content moves. */
+        session_recompute_wanted(session);
+        publish_selection(session);
+        InterlockedExchange(&session->stop_requested, 1);
         return;
     }
     if (!prepare_storage(session, NULL)) {
@@ -1527,6 +1535,7 @@ TorSession *tor_open(const TorConfig *config, wchar_t *error, size_t error_count
     session->max_peers = config->max_peers > 0 ? (config->max_peers > 400 ? 400 : config->max_peers) : 60;
     session->seed_ratio = config->seed_ratio_percent;
     session->host = config->host;
+    session->hold = config->hold_after_metadata ? 1 : 0;
     session->known = (Known *)calloc(MAX_KNOWN_PEERS, sizeof(Known));
     if (session->known == NULL) {
         tor_wcslcpy(error, error_count, L"Out of memory.");
@@ -1848,6 +1857,13 @@ int tor_set_file_wanted(TorSession *session, int index, int wanted)
         }
     }
     return ok;
+}
+
+void tor_set_hold(TorSession *session, int hold)
+{
+    if (session != NULL) {
+        InterlockedExchange(&session->hold, hold ? 1 : 0);
+    }
 }
 
 void tor_set_limits(TorSession *session, int max_peers, int seed_ratio_percent)

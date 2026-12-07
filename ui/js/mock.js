@@ -92,6 +92,7 @@ export function createMock(publish) {
     detail: ({ job: id }) => {
       const entry = find(id);
       if (!entry) return { ok: false, error: 'That download is no longer in the list.' };
+      if (entry.choose) return { job: id, files: Date.now() >= entry.listAt ? PICK_FILES : [], peers: [], trackers: [], pieces: [] };
       if (entry.kind === 'hls' || entry.kind === 'media') return { job: id };
       if (entry.kind === 'http') {
         const size = entry.total / 4;
@@ -134,6 +135,7 @@ export function createMock(publish) {
       jobs.push(entry);
       return { job: entry.id, dir };
     },
+    chooseFiles: ({ job: id, start, skip = [] }) => { const entry = find(id); if (!entry || !entry.choose) return { ok: false, error: 'That torrent is no longer waiting for a choice.' }; delete entry.choose; entry.total = PICK_FILES.reduce((sum, file, index) => (skip.includes(index) ? sum : sum + file.size), 0); entry.detail = ''; entry.status = start ? 'downloading' : 'paused'; entry.target = 9 * MIB; return {}; },
     inspectTorrent: () => ({ name: 'Open Movie Collection', size: 2.3 * 1024 * MIB, infoHash: '08ada5a7a6183aae1e09d831df6748d566095a10', hasMetadata: true, fileCount: 6,
       files: Array.from({ length: 6 }, (_, index) => ({ path: `Film ${String(index + 1).padStart(2, '0')}\\movie-${index + 1}.mkv`, size: (2.3 * 1024 * MIB) / 6 })) }),
     addTorrent: ({ start }) => { const entry = job({ id: nextId++, name: 'Open Movie Collection (2)', url: 'torrent:Open Movie Collection', kind: 'torrent', status: start ? 'downloading' : 'paused', total: 2.3 * 1024 * MIB, done: 0, target: 9 * MIB, added: Date.now(), peers: 0, seeds: 0, uploaded: 0, upSpeed: 0, files: 6 }); jobs.push(entry); return { job: entry.id }; },
@@ -147,8 +149,17 @@ export function createMock(publish) {
     open: () => ({}), reveal: () => ({}), copy: () => ({}), theme: () => ({}), openUrl: () => ({}), devtools: () => ({}),
   };
 
+  // A magnet that is waiting for its files to be chosen (the list "arrives" after a moment).
+  const PICK_FILES = [['Season 1\\Episode 01.mkv', 820], ['Season 1\\Episode 02.mkv', 790], ['Season 1\\Episode 03.mkv', 805], ['Season 1\\Subtitles\\Episode 01.en.srt', 0.06],
+    ['Season 1\\Subtitles\\Episode 02.en.srt', 0.05], ['Extras\\Making of.mp4', 310], ['Extras\\Posters\\poster.jpg', 2.4], ['readme.txt', 0.004]].map(([path, mib]) => ({ path, size: Math.round(mib * MIB), done: 0, wanted: true }));
+  const addChoice = (wait = 1200) => {
+    const entry = job({ id: nextId++, name: 'Open Series (Season 1)', url: 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10', kind: 'torrent', status: 'connecting', total: 0, done: 0, added: Date.now(), peers: 6, seeds: 4, uploaded: 0, upSpeed: 0, files: 8, path: 'E:\\Downloads\\Delta\\Open Series (Season 1)', detail: 'Getting torrent details from 6 peers' });
+    entry.choose = true; entry.listAt = Date.now() + wait; jobs.unshift(entry);
+    return entry;
+  };
+
   // Lets a developer exercise host events from the console: __deltaMock.clipboard('https://…')
-  window.__deltaMock = { clipboard: (text) => publish({ event: 'clipboard', text }), jobs, tools };
+  window.__deltaMock = { clipboard: (text) => publish({ event: 'clipboard', text }), jobs, tools, magnet: (wait) => { const entry = addChoice(wait); publish({ event: 'external', ok: true, job: entry.id, choose: true }); return entry.id; } };
 
   // Preview states for visual review, e.g. index.html#theme=caramella&select=2&tab=peers&dialog=add
   const preview = new URLSearchParams(location.hash.slice(1));
@@ -160,6 +171,7 @@ export function createMock(publish) {
     document.head.append(still);
   }
   if (preview.get('empty')) jobs.length = 0;
+  if (preview.get('pick')) addChoice(preview.get('pick') === 'waiting' ? 1e9 : 0);
   if (preview.get('only') === 'streams') jobs.splice(0, jobs.length, ...jobs.filter((entry) => entry.kind === 'hls' || entry.kind === 'media'));
   setTimeout(() => {
     const app = window.__delta;

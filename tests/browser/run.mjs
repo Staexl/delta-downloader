@@ -1,4 +1,4 @@
-// Real-Chrome harness for the Delta browser extension (1.4.0). Stdlib only (Node 22+).
+// Real-Chrome harness for the Delta browser extension (1.5.0). Stdlib only (Node 22+).
 // Starts a separate Chrome (own --user-data-dir under tests\runs, window placed off-screen because headless Chrome has
 // no contextMenus API), loads browser-extension\ through Extensions.loadUnpacked, replaces chrome.runtime.sendNativeMessage
 // inside the service worker with a recorder, and drives fixture pages. Nothing is registered anywhere; the owner's
@@ -111,8 +111,8 @@ let linksPage;
 
 addCase('setup', async () => {
   const manifest = await inSw('chrome.runtime.getManifest()');
-  check('manifest is 1.4.0 with the contract permissions',
-    manifest.version === '1.4.0' &&['contextMenus', 'nativeMessaging', 'storage', 'downloads', 'cookies', 'webRequest', 'notifications'].every((p) => manifest.permissions.includes(p))
+  check('manifest is 1.5.0 with the contract permissions',
+    manifest.version === '1.5.0' &&['contextMenus', 'nativeMessaging', 'storage', 'downloads', 'cookies', 'webRequest', 'notifications'].every((p) => manifest.permissions.includes(p))
     && manifest.host_permissions.includes('<all_urls>'), manifest.permissions);
   const icons = await Promise.all([16, 32, 48, 128].map((s) => evaluate(sw, `fetch(chrome.runtime.getURL('icons/icon-${s}.png')).then(r => r.blob()).then(b => b.size > 100)`)));
   check('icons 16/32/48/128 load', icons.every(Boolean));
@@ -366,6 +366,25 @@ addCase('overlay', async () => {
     await sleep(200);
   }
 
+  // dragging moves the pill and saves the spot, and the click that ends the drag downloads nothing
+  await move(page, bx, by);
+  const from = await waitFor(() => pillBox(page), 3000);
+  if (from) {
+    const sentBefore = (await native()).length;
+    const mouse = (type, x, y, extra) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', ...extra }, page.session);
+    await mouse('mouseMoved', from.x, from.y, { button: 'none' });
+    await mouse('mousePressed', from.x, from.y, { buttons: 1, clickCount: 1 });
+    for (let i = 1; i <= 6; i += 1) await mouse('mouseMoved', from.x - 30 * i, from.y + 14 * i, { buttons: 1 });
+    await mouse('mouseReleased', from.x - 180, from.y + 84, { clickCount: 1 });
+    await sleep(600);
+    const to = await pillBox(page);
+    const kept = await inSw(`chrome.storage.local.get(['pillSpot'])`);
+    check('overlay: the pill can be dragged and remembers the spot', !!to && to.x < from.x - 100 && !!kept.pillSpot && kept.pillSpot.x < 1, { from, to, kept });
+    check('overlay: dragging does not start a download', (await native()).length === sentBefore);
+    await inSw(`chrome.storage.local.set({pillSpot: {x: 1, y: 0}})`);
+    await sleep(300);
+  }
+
   await move(page, 800, 600);
   await sleep(1100);
   check('overlay: pill hides when the pointer leaves the video', (await pillBox(page)) === null);
@@ -425,7 +444,7 @@ addCase('popup', async () => {
   const text = (sel) => evaluate(popup.session, `(document.querySelector(${JSON.stringify(sel)}) || {}).textContent || ''`);
   await waitFor(async () => /Connected/.test(await text('#status-text')), 6000);
   const status = await text('#status-text');
-  check('popup: status from the stubbed ping (connected, version)', /Connected/.test(status) && /Delta 2\.1\.0/.test(status), status);
+  check('popup: status from the stubbed ping (connected, version)', /Connected/.test(status) && /Delta 2\.2\.0/.test(status), status);
   const tools = await evaluate(popup.session, `({hidden: document.getElementById('tools').hidden, text: document.getElementById('tools-text').textContent, cmd: [...document.querySelectorAll('.cmd code')].map(c => c.textContent)})`);
   check('popup: missing yt-dlp is shown with the winget command (ffmpeg found)', tools.hidden === false && /yt-dlp/.test(tools.text) && !/ffmpeg/.test(tools.text) && tools.cmd.includes('winget install yt-dlp.yt-dlp'), tools);
   const rows = await evaluate(popup.session, `[...document.querySelectorAll('#videos li')].map(li => li.textContent)`);

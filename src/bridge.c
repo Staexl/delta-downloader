@@ -259,6 +259,7 @@ static void write_job(JsonOut *out, const DDJob *job, ULONGLONG now) {
         jo_kint(out, L"peers", job->peers);
         jo_kint(out, L"seeds", job->seeds);
         jo_kint(out, L"files", job->file_count);
+        if (dd_torrent_choosing(job->id)) jo_kbool(out, L"choose", 1);
     }
     jo_end_object(out);
 }
@@ -363,18 +364,19 @@ static int command_detail(const JsonValue *request, JsonOut *out, wchar_t *error
 
 /* ------------------------------------------------------------ adding */
 
-static int add_magnet(const wchar_t *magnet, const wchar_t *directory, int start, wchar_t *error) {
-    return dd_add_torrent(NULL, 0, magnet, directory, start, NULL, 0, error, DD_ERROR_LEN);
+/* A magnet or a .torrent that arrives without a file list on screen waits for the user to choose files. */
+static int add_magnet(const wchar_t *magnet, const wchar_t *directory, wchar_t *error) {
+    return dd_add_torrent_choose(NULL, 0, magnet, directory, error, DD_ERROR_LEN);
 }
 
 int bridge_add_text(const wchar_t *text, wchar_t *error, size_t error_count) {
     wchar_t message[DD_ERROR_LEN] = L"";
     int id = 0;
-    if (is_magnet(text)) id = add_magnet(text, NULL, 1, message);
+    if (is_magnet(text)) id = add_magnet(text, NULL, message);
     else if (has_extension(text, L".torrent") && !is_web_link(text)) {
         size_t size = 0;
         unsigned char *data = read_file(text, &size, MAX_TORRENT_FILE);
-        if (data) id = dd_add_torrent(data, size, NULL, NULL, 1, NULL, 0, message, DD_ERROR_LEN);
+        if (data) id = dd_add_torrent_choose(data, size, NULL, NULL, message, DD_ERROR_LEN);
         else copy(message, DD_ERROR_LEN, L"The torrent file could not be read.");
         free(data);
     } else id = dd_add(text, NULL, 1, message, DD_ERROR_LEN);
@@ -390,6 +392,7 @@ static void post_external(int id, const wchar_t *error) {
     jo_kstring(&out, L"event", L"external");
     jo_kbool(&out, L"ok", id > 0);
     jo_kint(&out, L"job", id);
+    jo_kbool(&out, L"choose", id > 0 && dd_torrent_choosing((uint32_t)id));
     jo_kstring(&out, L"error", error);
     jo_end_object(&out);
     host_post_event(jo_take(&out));
@@ -447,11 +450,11 @@ int bridge_external_request(HWND window, const wchar_t *json) {
         if (request.kind == DD_REQUEST_TORRENT_FILE) {
             size_t size = 0;
             unsigned char *data = read_file(request.url, &size, MAX_TORRENT_FILE);
-            if (data) id = dd_add_torrent(data, size, NULL, NULL, 1, NULL, 0, error, DD_ERROR_LEN);
+            if (data) id = dd_add_torrent_choose(data, size, NULL, NULL, error, DD_ERROR_LEN);
             else copy(error, DD_ERROR_LEN, L"The torrent file could not be read.");
             free(data);
         } else if (is_magnet(request.url)) {
-            id = add_magnet(request.url, NULL, 1, error);
+            id = add_magnet(request.url, NULL, error);
         } else {
             /* Protocol 1 adds exactly as 2.0 did; protocol 2 carries the browser's options. */
             DDAddOptions options;
@@ -552,7 +555,7 @@ static int command_add(const JsonValue *request, JsonOut *out, wchar_t *error) {
         if (item->type != JSON_STRING) continue;
         wchar_t message[DD_ERROR_LEN] = L"";
         int id;
-        if (is_magnet(item->string)) id = add_magnet(item->string, directory, start, message);
+        if (is_magnet(item->string)) id = add_magnet(item->string, directory, message);
         else {
             copy(destination, DD_PATH_LEN, folder);
             int single = urls->count == 1;
@@ -634,6 +637,21 @@ static int command_add_torrent(const JsonValue *request, JsonOut *out, wchar_t *
     if (id <= 0) return 0;
     jo_kint(out, L"job", id);
     return 1;
+}
+
+/* The answer to "which files?": {job, skip: [indexes left out], start}. */
+static int command_choose_files(const JsonValue *request, wchar_t *error) {
+    const JsonValue *skip = json_member(request, L"skip");
+    int skip_count = skip && skip->type == JSON_ARRAY ? skip->count : 0;
+    int *indexes = skip_count ? malloc(sizeof(int) * (size_t)skip_count) : NULL;
+    int used = 0;
+    if (indexes) for (const JsonValue *item = skip->child; item && used < skip_count; item = item->next) {
+        if (item->type == JSON_NUMBER) indexes[used++] = (int)item->number;
+    }
+    int ok = dd_torrent_choose((uint32_t)json_number(request, L"job", 0), indexes, used, json_flag(request, L"start", 1));
+    free(indexes);
+    if (!ok) copy(error, DD_ERROR_LEN, L"That torrent is no longer waiting for a choice.");
+    return ok;
 }
 
 /* ------------------------------------------------------------ job actions */
@@ -766,6 +784,7 @@ static int dispatch(HWND window, const wchar_t *command, const JsonValue *reques
     }
     if (!wcscmp(command, L"inspectTorrent")) return command_inspect_torrent(request, out, error);
     if (!wcscmp(command, L"addTorrent")) return command_add_torrent(request, out, error);
+    if (!wcscmp(command, L"chooseFiles")) return command_choose_files(request, error);
     if (!wcscmp(command, L"start")) return for_each_job(request, dd_start);
     if (!wcscmp(command, L"pause")) return for_each_job(request, dd_pause);
     if (!wcscmp(command, L"remove")) return for_each_job(request, dd_remove);

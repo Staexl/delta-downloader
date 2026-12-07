@@ -1,3 +1,13 @@
+# Delta Downloader 2.3.0 (7 December 2026)
+
+Choose a torrent's files before downloading, and a movable, themed video button. Same requirements as 2.2.0. Comes with browser extension 1.5.0.
+
+Torrents: a magnet link or .torrent file that comes from the browser, from Windows or from a pasted magnet now opens "Choose what to download": the folders and files as a checklist with sizes. Ticking a folder takes everything in it. A magnet first fetches the file list from peers and stops there; no content is downloaded until you answer. Download, Add paused, or Don't download; closing the window leaves the torrent waiting, and its row offers "Choose files". The Add dialog shows an opened .torrent file as the same folder tree. A torrent still waiting when Delta closes is listed as paused afterwards.
+
+Video button (extension 1.5.0): drag it anywhere inside the video (the spot is remembered), "Triangle only" folds it to Delta's triangle until you point at it, and it has the app's four themes with their own animations.
+
+Tested: every windowless suite, the new choose-files engine test (magnet and .torrent against a local seeder), the native host (86 of 86) and --open mode (19 of 19). The app window suite passed 8 of 12: three failures are checks written for the old behaviour (the dropped magnet now waits for a choice, the torrent list is a folder tree, the theme button cycles four themes) and one, a 404 that took 22 s to fail in the outage case, has not been investigated.
+
 # Delta Downloader 2.2.0 (7 December 2026)
 
 Formats for video and two animated themes. Same requirements as 2.1.0; MP3 needs ffmpeg (`winget install Gyan.FFmpeg`). Comes with browser extension 1.4.0.

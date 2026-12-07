@@ -144,6 +144,13 @@ static void torrent_tick(InternalJob *job, ULONGLONG now) {
     }
     job->pub.uploaded = stats.uploaded;
     if (!job->tor_running) return;
+    if (job->choosing && stats.have_metadata && stats.state != TOR_FAILED) {
+        torrent_halt(job);
+        job->pub.status = DD_PAUSED;
+        job->pub.error[0] = 0;
+        copy_text(job->pub.detail, DD_DETAIL_LEN, L"Choose the files to download");
+        return;
+    }
     job->pub.speed = stats.down_rate;
     job->pub.upload_speed = stats.up_rate;
     job->pub.peers = stats.peers_connected;
@@ -238,8 +245,8 @@ static void torrent_shutdown_all(void) {
     if (g_torrent_ready && InterlockedCompareExchange(&g_torrent_closers, 0, 0) == 0) { tor_global_shutdown(); g_torrent_ready = 0; }
 }
 
-int dd_add_torrent(const unsigned char *torrent, size_t size, const wchar_t *magnet, const wchar_t *directory,
-        int start_now, const int *skip, int skip_count, wchar_t *error, size_t error_count) {
+static int add_torrent(const unsigned char *torrent, size_t size, const wchar_t *magnet, const wchar_t *directory,
+        int start_now, int choose, const int *skip, int skip_count, wchar_t *error, size_t error_count) {
     if (error && error_count) error[0] = 0;
     if (!g_initialized) return 0;
     if (!g_torrent_ready) g_torrent_ready = tor_global_init();
@@ -291,6 +298,12 @@ int dd_add_torrent(const unsigned char *torrent, size_t size, const wchar_t *mag
     job->pub.total = summary.total_size;
     job->pub.file_count = summary.file_count;
     job->pub.status = start_now ? DD_QUEUED : DD_PAUSED;
+    job->choosing = choose;
+    if (choose) {
+        /* A .torrent already holds its file list; a magnet has to fetch it from peers first. */
+        job->pub.status = magnet && *magnet ? DD_QUEUED : DD_PAUSED;
+        copy_text(job->pub.detail, DD_DETAIL_LEN, magnet && *magnet ? L"Getting the file list" : L"Choose the files to download");
+    }
     FILETIME now;
     GetSystemTimeAsFileTime(&now);
     job->pub.added = ((uint64_t)now.dwHighDateTime << 32) | now.dwLowDateTime;
@@ -309,6 +322,7 @@ int dd_add_torrent(const unsigned char *torrent, size_t size, const wchar_t *mag
     config.seed_ratio_percent = g_settings.seed_ratio_percent;
     config.host.take_download = torrent_take_download;
     config.host.take_upload = torrent_take_upload;
+    config.hold_after_metadata = choose;
     job->tor = tor_open(&config, error, error_count);
     if (!job->tor) {
         if (error && error_count && !error[0]) copy_text(error, error_count, L"The torrent could not be opened.");
@@ -323,6 +337,61 @@ int dd_add_torrent(const unsigned char *torrent, size_t size, const wchar_t *mag
     dd_save();
     dd_tick();
     return id;
+}
+
+int dd_add_torrent(const unsigned char *torrent, size_t size, const wchar_t *magnet, const wchar_t *directory,
+        int start_now, const int *skip, int skip_count, wchar_t *error, size_t error_count) {
+    return add_torrent(torrent, size, magnet, directory, start_now, 0, skip, skip_count, error, error_count);
+}
+
+int dd_add_torrent_choose(const unsigned char *torrent, size_t size, const wchar_t *magnet, const wchar_t *directory,
+        wchar_t *error, size_t error_count) {
+    return add_torrent(torrent, size, magnet, directory, 1, 1, NULL, 0, error, error_count);
+}
+
+/* Ends the wait for a choice (g_lock held): whatever is selected now will be downloaded. */
+static void release_choice(InternalJob *job) {
+    job->choosing = 0;
+    if (job->tor) tor_set_hold(job->tor, 0);
+}
+
+int dd_torrent_choosing(uint32_t id) {
+    EnterCriticalSection(&g_lock);
+    InternalJob *job = find_job(id);
+    int choosing = job && job->choosing;
+    LeaveCriticalSection(&g_lock);
+    return choosing;
+}
+
+int dd_torrent_choose(uint32_t id, const int *skip, int skip_count, int start_now) {
+    EnterCriticalSection(&g_lock);
+    InternalJob *job = find_job(id);
+    if (!job || !job->choosing) {
+        LeaveCriticalSection(&g_lock);
+        return 0;
+    }
+    release_choice(job);
+    TorStats stats;
+    ZeroMemory(&stats, sizeof(stats));
+    if (job->tor) tor_get_stats(job->tor, &stats);
+    if (stats.have_metadata) {
+        for (int i = 0; skip && i < skip_count; ++i) tor_set_file_wanted(job->tor, skip[i], 0);
+        tor_get_stats(job->tor, &stats);
+        job->pub.total = stats.total_wanted;
+        job->pub.downloaded = stats.done_wanted;
+    }
+    job->pub.detail[0] = 0;
+    if (!start_now) {
+        torrent_halt(job);
+        job->pub.status = DD_PAUSED;
+    } else if (!job->tor_running) {
+        job->requeue = 1;
+        job->pub.status = DD_QUEUED;
+    }
+    LeaveCriticalSection(&g_lock);
+    dd_save();
+    dd_tick();
+    return 1;
 }
 
 int dd_torrent_files(uint32_t id, void *files, int capacity) {
@@ -397,6 +466,15 @@ static void torrent_halt(InternalJob *job) { (void)job; }
 static void torrent_discard(InternalJob *job, int delete_partial) { (void)job; (void)delete_partial; }
 static void torrent_shutdown_all(void) {}
 static void torrent_settings_changed(void) {}
+static void release_choice(InternalJob *job) { job->choosing = 0; }
+int dd_add_torrent_choose(const unsigned char *torrent, size_t size, const wchar_t *magnet, const wchar_t *directory,
+        wchar_t *error, size_t error_count) {
+    (void)torrent; (void)size; (void)magnet; (void)directory;
+    copy_text(error, error_count, L"Torrent support is not included in this build.");
+    return 0;
+}
+int dd_torrent_choosing(uint32_t id) { (void)id; return 0; }
+int dd_torrent_choose(uint32_t id, const int *skip, int skip_count, int start_now) { (void)id; (void)skip; (void)skip_count; (void)start_now; return 0; }
 int dd_add_torrent(const unsigned char *torrent, size_t size, const wchar_t *magnet, const wchar_t *directory,
         int start_now, const int *skip, int skip_count, wchar_t *error, size_t error_count) {
     (void)torrent; (void)size; (void)magnet; (void)directory; (void)start_now; (void)skip; (void)skip_count;

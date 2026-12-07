@@ -8,7 +8,7 @@
 #endif
 #include <windows.h>
 #include <stdint.h>
-#define DD_VERSION_TEXT "2.2.0"
+#define DD_VERSION_TEXT "2.3.0"
 #define DD_MAX_JOBS 256
 #define DD_MAX_SEGMENTS 8
 #define DD_URL_LEN 4096
@@ -160,5 +160,10 @@ int dd_torrent_peers(uint32_t id, void *peers, int capacity);       /* TorPeerIn
 int dd_torrent_trackers(uint32_t id, void *trackers, int capacity); /* TorTrackerInfo[] */
 int dd_torrent_piece_map(uint32_t id, unsigned char *cells, int capacity);
 int dd_torrent_set_wanted(uint32_t id, int file_index, int wanted);
+/* "Choose files first": the torrent is added but nothing is downloaded until dd_torrent_choose (or dd_start). */
+int dd_add_torrent_choose(const unsigned char *torrent, size_t size, const wchar_t *magnet, const wchar_t *directory,
+    wchar_t *error, size_t error_count);
+int dd_torrent_choosing(uint32_t id);
+int dd_torrent_choose(uint32_t id, const int *skip, int skip_count, int start_now);
 
 #endif

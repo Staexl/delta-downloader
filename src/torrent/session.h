@@ -144,6 +144,7 @@ struct TorSession {
     CRITICAL_SECTION lock;
     HANDLE thread;
     volatile LONG stop_requested;
+    volatile LONG hold;                 /* stop as soon as the metadata of a magnet is known */
     volatile LONG worker_running;
     volatile LONG wanted_dirty;
 

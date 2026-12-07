@@ -250,6 +250,35 @@ FORM: stage plus ledger, inherited from the owner's approved Nocturne and Pop Co
   </form>
 </dialog>
 
+<dialog class="sheet" id="dlg-pick" aria-labelledby="pick-title">
+  <form method="dialog">
+    <header class="sheet-head">
+      <h2 id="pick-title">Choose what to download</h2>
+      <button class="btn quiet square" type="button" data-close title="Decide later"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span class="sr">Decide later</span></button>
+    </header>
+    <div class="sheet-body">
+      <div class="torrent-card">
+        <div class="torrent-head">
+          <span class="ftype" data-cat="torrent">tor</span>
+          <div><b id="pick-name"></b><span id="pick-summary"></span></div>
+        </div>
+        <div class="pick-wait" id="pick-wait"><i class="pick-spin" aria-hidden="true"></i><p id="pick-wait-text" role="status"></p></div>
+        <div class="pick-tools" id="pick-tools" hidden>
+          <button class="btn quiet" type="button" id="pick-all">Select all</button>
+          <button class="btn quiet" type="button" id="pick-none">Select none</button>
+        </div>
+        <div class="torrent-files pick-tree" id="pick-tree" role="group" aria-label="Files and folders" hidden></div>
+      </div>
+      <p class="hint" id="pick-dir"></p>
+    </div>
+    <footer class="sheet-foot">
+      <button class="btn quiet pick-drop" type="button" id="pick-cancel">Don't download</button>
+      <button class="btn subtle" type="button" id="pick-paused">Add paused</button>
+      <button class="btn primary" type="submit" id="pick-start">Download</button>
+    </footer>
+  </form>
+</dialog>
+
 <dialog class="sheet narrow" id="dlg-link" aria-labelledby="link-title">
   <form method="dialog" id="link-form">
     <header class="sheet-head">

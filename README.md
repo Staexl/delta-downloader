@@ -1,8 +1,13 @@
-# Delta Downloader 2.2
+# Delta Downloader 2.3
 
 Delta is a download manager for Windows. It downloads files from HTTP and HTTPS links, and it downloads torrents from .torrent files and magnet links. It splits large files over several connections, keeps partial files so a download can resume, and handles servers that stop answering. With its browser extension it also takes over downloads, videos and magnet links from Chrome and Edge.
 
-Version 2.2.0 was released on 7 December 2026. It builds on 2.1.0 (6 December 2026) and 2.0.0 (17 November 2026), which replaced 1.3.0. Downloads are on the [releases page](https://github.com/Staexl/delta-downloader/releases).
+Version 2.3.0 was released on 7 December 2026. It builds on 2.2.0 (7 December 2026), 2.1.0 (6 December 2026) and 2.0.0 (17 November 2026), which replaced 1.3.0. Downloads are on the [releases page](https://github.com/Staexl/delta-downloader/releases).
+
+## What is new in 2.3
+
+- **Choose a torrent's files first.** A magnet link or `.torrent` file from the browser or from Windows opens a window with its folders and files as a checklist. Nothing is downloaded until you press Download.
+- **The video button is yours to place and style.** Drag it anywhere inside the video, fold it down to just the triangle, and give it any of the four themes with their animations.
 
 ## What is new in 2.2
 
@@ -75,7 +80,7 @@ Command line: `DeltaDownloader.exe --version` prints the version. `--state <fold
 
 ## Browser extension
 
-The Chrome/Edge extension (version 1.4.0, in `browser-extension`) is optional. Setup takes about two minutes and is described in [docs/BROWSER_SETUP.md](docs/BROWSER_SETUP.md):
+The Chrome/Edge extension (version 1.5.0, in `browser-extension`) is optional. Setup takes about two minutes and is described in [docs/BROWSER_SETUP.md](docs/BROWSER_SETUP.md):
 
 1. Load the `browser-extension` folder with **Load unpacked** (Developer mode) and copy its ID.
 2. Run `install-browser.ps1 -ExtensionId <ID>`. It registers Delta's native messaging host for the current user.
@@ -115,6 +120,7 @@ set DD_VALIDATION_OUTPUT=%CD%\build\validation.json
 cd tests && python run_integration.py && python run_state_regression.py && python run_review_engine.py && cd ..
 python tests\run_recovery.py
 python tests\run_torrent.py
+python tests\run_torrent_choose.py
 python tests\run_browser_requests.py --bin build
 copy build\streams-harness.exe build\grab-media\ && python tests\run_streams.py --bin build\grab-media
 build\torrent-fuzz.exe 1000000

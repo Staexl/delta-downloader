@@ -149,6 +149,7 @@ function typeTile(job) {
 }
 
 function statusWord(job) {
+  if (job.choose && job.status !== 'error') return 'Choose files';
   if (job.status === 'waiting' && job.retryIn > 0) return `Retry in ${fmt.duration(job.retryIn)}`;
   if (job.status === 'connecting' && job.retries > 0) return 'Reconnecting';
   if (isMerging(job)) return /^converting/i.test(job.detail) ? 'Converting' : /^finishing/i.test(job.detail) ? 'Finishing' : 'Merging';
@@ -188,6 +189,7 @@ function etaText(job) {
 }
 
 function toggleAction(job) {
+  if (job.choose) return { icon: 'folder', title: 'Choose files', act: 'choose' };
   if (job.status === 'completed') return { icon: 'folder', title: 'Show in folder', act: 'reveal' };
   if (RUNNING.has(job.status)) return { icon: 'pause', title: job.status === 'seeding' ? 'Stop seeding' : 'Pause', act: 'pause' };
   return { icon: 'play', title: job.status === 'error' ? 'Retry' : 'Resume', act: 'start' };
@@ -488,7 +490,8 @@ function renderStage() {
   put(refs, 'relink', Boolean(alert) && job.kind === 'http', (v) => { refs.relink.hidden = !v; });
   put(refs, 'tools', needsTool(job), (v) => { refs.tools.hidden = !v; });
   put(refs, 'note', stageNote(job), (v) => { refs.note.textContent = v; refs.note.title = v; });
-  const action = job.status === 'completed' ? { label: 'Open', icon: 'open', act: 'open' }
+  const action = job.choose ? { label: 'Choose files', icon: 'folder', act: 'choose' }
+    : job.status === 'completed' ? { label: 'Open', icon: 'open', act: 'open' }
     : RUNNING.has(job.status) ? { label: job.status === 'waiting' ? 'Pause' : job.status === 'seeding' ? 'Stop seeding' : 'Pause', icon: 'pause', act: 'pause' }
     : { label: job.status === 'error' ? 'Retry' : 'Resume', icon: 'play', act: 'start' };
   put(refs, 'toggle', `${action.act}|${action.label}`, () => { refs.toggle.innerHTML = `${icon(action.icon)}${action.label}`; refs.toggle.dataset.do = action.act; });
@@ -803,6 +806,7 @@ function renderAll(reply = lastReply) {
   updateScenes(job);
   renderInspector();
   renderStatus(reply);
+  followPicker();
 }
 
 let refreshing = false;
@@ -869,7 +873,9 @@ async function jobsCommand(cmd, ids) {
 function toggleJobs(ids) {
   const jobs = ids.map((id) => state.byId.get(id)).filter(Boolean);
   const pausable = jobs.filter((job) => RUNNING.has(job.status)).map((job) => job.id);
-  const startable = jobs.filter((job) => !RUNNING.has(job.status) && job.status !== 'completed').map((job) => job.id);
+  const waiting = jobs.find((job) => job.choose);
+  if (waiting && jobs.length === 1) { openPicker(waiting.id); return; }
+  const startable = jobs.filter((job) => !job.choose && !RUNNING.has(job.status) && job.status !== 'completed').map((job) => job.id);
   if (pausable.length) jobsCommand('pause', pausable);
   else jobsCommand('start', startable);
 }
@@ -898,6 +904,7 @@ async function perform(action, id, anchor) {
   else if (action === 'copy') { if (await run('copy', { text: linkOf(job) })) toast('Link copied', { kind: 'ok', timeout: 2200 }); }
   else if (action === 'open-page') await run('openUrl', { url: linkOf(job) });
   else if (action === 'tools') openSettings(TOOLS_PANE);
+  else if (action === 'choose') openPicker(id);
   else if (action === 'relink') openLinkDialog(job);
   else if (action === 'details') toggleDetails(id);
   else if (action === 'remove') confirmRemove([id]);
@@ -946,7 +953,8 @@ function openMenu(x, y, ids) {
   const items = [];
   const add = (label, glyph, action, options = {}) => items.push({ label, glyph, action, ...options });
   if (jobs.some((job) => RUNNING.has(job.status))) add('Pause', 'pause', () => jobsCommand('pause', jobs.filter((job) => RUNNING.has(job.status)).map((job) => job.id)));
-  const startable = jobs.filter((job) => !RUNNING.has(job.status) && job.status !== 'completed');
+  const startable = jobs.filter((job) => !job.choose && !RUNNING.has(job.status) && job.status !== 'completed');
+  if (single && single.choose) add('Choose files', 'folder', () => openPicker(single.id));
   if (startable.length) add(startable.every((job) => job.status === 'error') ? 'Retry' : 'Resume', 'play', () => jobsCommand('start', startable.map((job) => job.id)));
   if (single && single.status === 'waiting') add('Retry now', 'refresh', () => jobsCommand('start', [single.id]));
   if (single) {
@@ -992,6 +1000,117 @@ function showError(element, message) {
   element.hidden = !message;
   // A missing video tool is fixed in Settings, so the add dialog offers the way there.
   if (element.id === 'add-error') $('#add-tools-row').hidden = !(message && TOOL_HINT.test(message));
+}
+
+// ---- files and folders (the add dialog and the picker)
+
+/** Checkboxes for a torrent's files, grouped into the folders their paths name. data-pick is the file's index. */
+function fileTree(files) {
+  const top = { folders: new Map(), entries: [], size: 0 };
+  files.forEach((file, index) => {
+    const parts = file.path.split(/[\\/]/).filter(Boolean);
+    const name = parts.pop() || file.path;
+    let folder = top;
+    for (const part of parts) {
+      let next = folder.folders.get(part);
+      if (!next) { next = { name: part, folders: new Map(), entries: [], size: 0 }; folder.folders.set(part, next); folder.entries.push(next); }
+      next.size += file.size;
+      folder = next;
+    }
+    folder.entries.push({ name, index, size: file.size, path: file.path, wanted: file.wanted !== false });
+  });
+  const draw = (folder) => folder.entries.map((entry) => (entry.folders
+    ? `<details open><summary>${icon('chevron-down')}<input type="checkbox" data-folder checked aria-label="Everything in ${escapeHtml(entry.name)}"><span>${escapeHtml(entry.name)}</span><small>${fmt.bytes(entry.size)}</small></summary><div class="inside">${draw(entry)}</div></details>`
+    : `<label><input type="checkbox" data-pick="${entry.index}"${entry.wanted ? ' checked' : ''}><span title="${escapeHtml(entry.path)}">${escapeHtml(entry.name)}</span><small>${fmt.bytes(entry.size)}</small></label>`)).join('');
+  return draw(top);
+}
+
+/** Keeps folder boxes in step with their files after one box changed. */
+function syncTree(scope, changed) {
+  if (changed.hasAttribute('data-folder')) changed.closest('details').querySelectorAll('input').forEach((box) => { box.checked = changed.checked; box.indeterminate = false; });
+  [...scope.querySelectorAll('details')].reverse().forEach((folder) => {
+    const boxes = [...folder.querySelectorAll('[data-pick]')], on = boxes.filter((box) => box.checked).length;
+    const head = folder.querySelector('summary [data-folder]');
+    head.checked = on > 0 && on === boxes.length;
+    head.indeterminate = on > 0 && on < boxes.length;
+  });
+}
+
+// ---- the picker: a magnet or .torrent that arrived waits here until the files are chosen
+const pickDialog = $('#dlg-pick');
+let pick = null;              // { id, files: [] once the list is known }
+const pickLater = new Set();  // closed without an answer: the row still offers "Choose files"
+
+function openPicker(id) {
+  const job = state.byId.get(id);
+  if (!job || !job.choose) return;
+  pickLater.delete(id);
+  pick = { id, files: null, loading: false };
+  $('#pick-name').textContent = job.name;
+  $('#pick-name').title = job.name;
+  $('#pick-tree').innerHTML = '';
+  $('#pick-dir').textContent = job.path ? `Saves to ${job.path}` : '';
+  paintPicker(job);
+  showDialog(pickDialog);
+  loadPicker();
+}
+
+function paintPicker(job) {
+  const known = Boolean(pick.files);
+  $('#pick-wait').hidden = known;
+  $('#pick-tools').hidden = !known || pick.files.length < 2;
+  $('#pick-tree').hidden = !known;
+  $('#pick-wait-text').textContent = job.status === 'error' ? job.error : job.status === 'paused' ? 'Paused before the file list arrived.' : `${job.detail || 'Getting the file list'}. Nothing is downloaded until you choose.`;
+  $('#pick-start').textContent = known ? 'Download' : 'Download everything';
+  $('#pick-paused').hidden = !known;
+  if (!known) { $('#pick-summary').textContent = 'Magnet link'; $('#pick-start').disabled = false; return; }
+  const boxes = $$('#pick-tree [data-pick]');
+  const chosen = boxes.filter((box) => box.checked);
+  const size = chosen.reduce((sum, box) => sum + pick.files[box.dataset.pick].size, 0);
+  $('#pick-summary').textContent = `${chosen.length} of ${fmt.plural(boxes.length, 'file')} · ${fmt.bytes(size)}`;
+  $('#pick-start').disabled = $('#pick-paused').disabled = chosen.length === 0;
+}
+
+async function loadPicker() {
+  if (!pick || pick.files || pick.loading) return;
+  const wanted = pick;
+  wanted.loading = true;
+  try {
+    const detail = await call('detail', { job: wanted.id });
+    if (pick === wanted && detail.files && detail.files.length) {
+      wanted.files = detail.files;
+      $('#pick-tree').innerHTML = fileTree(detail.files);
+      syncTree($('#pick-tree'), $('#pick-tree'));
+      const job = state.byId.get(wanted.id);
+      if (job) { $('#pick-name').textContent = job.name; paintPicker(job); }
+    }
+  } catch (error) { /* the next snapshot tries again */ }
+  wanted.loading = false;
+}
+
+/** Runs with every snapshot: opens the picker for a newcomer, fills it in, and drops it when its job is gone. */
+function followPicker() {
+  if (pickDialog.open && pick) {
+    const job = state.byId.get(pick.id);
+    if (!job || !job.choose) { pick = null; pickDialog.close(); return; }
+    paintPicker(job);
+    loadPicker();
+    return;
+  }
+  if (document.querySelector('dialog[open]')) return;
+  const next = state.jobs.find((job) => job.choose && !pickLater.has(job.id));
+  if (next) openPicker(next.id);
+}
+
+async function answerPicker(start) {
+  if (!pick) return;
+  const { id } = pick;
+  const skip = $$('#pick-tree [data-pick]').filter((box) => !box.checked).map((box) => Number(box.dataset.pick));
+  pick = null;
+  pickDialog.close();
+  await run('chooseFiles', { job: id, skip, start });
+  await refresh();
+  if (state.byId.has(id)) select(id);
 }
 
 // ---- add download
@@ -1061,8 +1180,7 @@ function renderAddTorrent() {
       <div><b title="${escapeHtml(info.name)}">${escapeHtml(info.name)}</b><span id="add-torrent-summary"></span></div>
       <button class="btn quiet square" type="button" id="add-torrent-remove" title="Remove this torrent">${icon('x')}<span class="sr">Remove this torrent</span></button>
     </div>
-    ${files.length > 1 ? `<div class="torrent-files">${files.map((file, index) => `
-      <label><input type="checkbox" data-pick="${index}" checked><span title="${escapeHtml(file.path)}">${escapeHtml(file.path)}</span><small>${fmt.bytes(file.size)}</small></label>`).join('')}${more}</div>` : ''}`;
+    ${files.length > 1 ? `<div class="torrent-files">${fileTree(files)}${more}</div>` : ''}`;
   updateTorrentSummary();
   updateAddForm();
 }
@@ -1072,7 +1190,7 @@ function updateTorrentSummary() {
   const files = addTorrent.info.files || [];
   const boxes = $$('#add-torrent [data-pick]');
   let size = addTorrent.info.size, count = addTorrent.info.fileCount;
-  boxes.forEach((box, index) => { if (!box.checked) { size -= files[index].size; count -= 1; } });
+  boxes.forEach((box) => { if (!box.checked) { size -= files[box.dataset.pick].size; count -= 1; } });
   $('#add-torrent-summary').textContent = `${fmt.plural(count, 'file')} · ${fmt.bytes(size)}`;
   $('#add-start').disabled = $('#add-paused').disabled = count === 0;
 }
@@ -1115,7 +1233,7 @@ async function submitAdd(start) {
   const problems = [];
   let added = 0, lastId = 0;
   if (addTorrent) {
-    const skip = $$('#add-torrent [data-pick]').map((box, index) => (box.checked ? -1 : index)).filter((index) => index >= 0);
+    const skip = $$('#add-torrent [data-pick]').filter((box) => !box.checked).map((box) => Number(box.dataset.pick));
     try {
       const reply = await call('addTorrent', { ...addTorrent.source, dir, start, skip });
       added += 1; lastId = reply.job;
@@ -1438,7 +1556,22 @@ function wire() {
   $('#add-torrent').addEventListener('click', (event) => {
     if (event.target.closest('#add-torrent-remove')) { addTorrent = null; renderAddTorrent(); }
   });
-  $('#add-torrent').addEventListener('change', updateTorrentSummary);
+  $('#add-torrent').addEventListener('change', (event) => { syncTree($('#add-torrent'), event.target); updateTorrentSummary(); });
+  const repaintPicker = () => { const job = pick && state.byId.get(pick.id); if (job) paintPicker(job); };
+  const pickEvery = (on) => { $$('#pick-tree [data-pick]').forEach((box) => { box.checked = on; }); syncTree($('#pick-tree'), $('#pick-tree')); repaintPicker(); };
+  $('#pick-tree').addEventListener('change', (event) => { syncTree($('#pick-tree'), event.target); repaintPicker(); });
+  $('#pick-all').addEventListener('click', () => pickEvery(true));
+  $('#pick-none').addEventListener('click', () => pickEvery(false));
+  $('#pick-start').addEventListener('click', (event) => { event.preventDefault(); answerPicker(true); });
+  $('#pick-paused').addEventListener('click', () => answerPicker(false));
+  $('#pick-cancel').addEventListener('click', async () => {
+    const id = pick && pick.id;
+    pick = null;
+    pickDialog.close();
+    if (id) await jobsCommand('remove', [id]);
+  });
+  // Closing without an answer keeps the torrent waiting; nothing is downloaded meanwhile.
+  pickDialog.addEventListener('close', () => { if (pick) { pickLater.add(pick.id); pick = null; } });
   $('#add-form').addEventListener('submit', (event) => { event.preventDefault(); submitAdd(true); });
   $('#add-paused').addEventListener('click', () => submitAdd(false));
   $('#add-links').addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.ctrlKey) { event.preventDefault(); submitAdd(true); } });
@@ -1597,7 +1730,10 @@ onEvent((message) => {
     const label = message.text.startsWith('magnet:') ? 'Magnet link copied' : `Link copied: ${fmt.hostOf(message.text)}`;
     toast(label, { action: { label: 'Download', run: () => openAdd({ text: message.text }) }, timeout: 9000 });
   } else if (message.event === 'external') {
-    if (message.ok) { toast('Download added', { kind: 'ok', timeout: 3000 }); refresh().then(() => { if (state.byId.has(message.job)) select(message.job); }); }
+    if (message.ok) {
+      if (!message.choose) toast('Download added', { kind: 'ok', timeout: 3000 });
+      refresh().then(() => { if (state.byId.has(message.job)) { select(message.job); if (message.choose && !document.querySelector('dialog[open]')) openPicker(message.job); } });
+    }
     else toast(message.error || 'That link could not be added.', { kind: 'error' });
   }
 });

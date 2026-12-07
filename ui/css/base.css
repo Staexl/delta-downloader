@@ -461,6 +461,24 @@ input:focus-visible, textarea:focus-visible, .select select:focus-visible { box-
 .torrent-files label span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .torrent-files label small { color: var(--text-2); white-space: nowrap; }
 .torrent-files input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; flex: none; }
+/* folders: the checkbox picks everything inside, the arrow folds it away */
+.torrent-files summary { display: flex; align-items: center; gap: 10px; min-height: 28px; cursor: pointer; list-style: none; font-weight: 600; }
+.torrent-files summary::-webkit-details-marker { display: none; }
+.torrent-files summary span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.torrent-files summary small { color: var(--text-2); font-weight: 400; white-space: nowrap; }
+.torrent-files summary .icon { width: 14px; height: 14px; flex: none; color: var(--text-2); transform: rotate(-90deg); transition: transform .16s ease-out; }
+.torrent-files details[open] > summary .icon { transform: none; }
+.torrent-files .inside { padding-left: 24px; }
+.pick-tree { max-height: min(44vh, 380px); }
+.pick-tools { display: flex; gap: 6px; border-top: 1px solid var(--line); padding: 4px 8px; }
+.pick-wait { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 18px 12px; color: var(--text-2); }
+.pick-wait p { margin: 0; }
+.pick-wait[hidden] { display: none; }
+.pick-spin { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: pick-spin .9s linear infinite; }
+@keyframes pick-spin { to { transform: rotate(360deg); } }
+html[data-motion="reduced"] .pick-spin { animation: none; }
+@media (prefers-reduced-motion: reduce) { .pick-spin { animation: none; } }
+.sheet-foot .pick-drop { margin-right: auto; }
 
 /* switches and choice cards */
 .switch { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; cursor: pointer; }

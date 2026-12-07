@@ -68,6 +68,7 @@ struct InternalJob {
     struct TorSession *tor;
     int tor_running;
     ULONGLONG tor_started_at;
+    int choosing;                    /* waiting for the user to pick files (not saved: after a restart it is just paused) */
     /* --- browser requests: NULL for a job without options (it behaves exactly as in 2.0) --- */
     JobRequest *request;
 };
@@ -158,6 +159,7 @@ static void torrent_halt(InternalJob *job);
 static void torrent_discard(InternalJob *job, int delete_partial);
 static void torrent_shutdown_all(void);
 static void torrent_settings_changed(void);
+static void release_choice(InternalJob *job);
 /* Stream jobs (HLS and page videos) are implemented in engine_media.inc and engine_hls.inc, included at the end. */
 static DWORD WINAPI stream_worker(void *argument);
 static void stream_dir(const InternalJob *job, wchar_t *out);
@@ -2097,6 +2099,8 @@ void dd_start(uint32_t id) {
         job->requeue = 1; job->pub.status = DD_QUEUED; job->pub.error[0] = 0; job->pub.detail[0] = 0;
         clear_outage(job);
     }
+    /* Resuming a torrent that was waiting for a choice downloads all of it. */
+    if (job && job->choosing) release_choice(job);
     LeaveCriticalSection(&g_lock); dd_tick(); dd_save();
 }
 static void pause_job(InternalJob *job) {
@@ -2134,7 +2138,7 @@ void dd_start_all(void) {
     EnterCriticalSection(&g_lock);
     for (int i = 0; i < DD_MAX_JOBS; ++i) {
         InternalJob *job = &g_jobs[i];
-        if (!job->used || job->removed || job->pub.status == DD_COMPLETED || job->pub.status == DD_SEEDING || !job_is_idle(job)) continue;
+        if (!job->used || job->removed || job->choosing || job->pub.status == DD_COMPLETED || job->pub.status == DD_SEEDING || !job_is_idle(job)) continue;
         job->requeue = 1; job->pub.status = DD_QUEUED;
         clear_outage(job);
     }
@@ -2143,7 +2147,8 @@ void dd_start_all(void) {
 void dd_pause_all(void) {
     EnterCriticalSection(&g_lock);
     for (int i = 0; i < DD_MAX_JOBS; ++i) {
-        if (g_jobs[i].used && !g_jobs[i].removed && g_jobs[i].pub.status != DD_COMPLETED) pause_job(&g_jobs[i]);
+        /* A torrent still fetching its file list moves no content, so it is left to finish asking. */
+        if (g_jobs[i].used && !g_jobs[i].removed && !g_jobs[i].choosing && g_jobs[i].pub.status != DD_COMPLETED) pause_job(&g_jobs[i]);
     }
     LeaveCriticalSection(&g_lock); dd_save();
 }

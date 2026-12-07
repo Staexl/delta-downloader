@@ -39,6 +39,8 @@ TEST_FILES = [
     # 2.1: browser requests, streams and video pages
     'browser_requests_harness.c', 'run_browser_requests.py', 'streams_harness.c', 'run_streams.py', 'hls_test.c', 'ytdlp_test.c',
     'ytdlp_stub.c', 'hls_fixture.py', 'build_media_tests.ps1',
+    # 2.3: choosing a torrent's files first
+    'torrent_choose_test.c', 'run_torrent_choose.py',
 ]
 TREES = ['src', 'ui', 'assets', 'browser-extension', 'tests/app', 'tests/browser', 'third_party/webview2/sdk/build/native/include']   # tests/app may not exist
 EVIDENCE_SUFFIXES = {'.json', '.md', '.log', '.png', '.jpg', '.txt'}

@@ -105,8 +105,10 @@ static int deliver_request(const DDRequest *request, const wchar_t *state) {
     else if (result == DD_REQUEST_NEEDS_FFMPEG) outcome = HOST_NEEDS_FFMPEG;
     else outcome = HOST_REFUSED;   /* 2, or 0 from a build that does not know this hand-off */
     free(payload);
-    /* A download Chrome handed over by itself must not pull Delta in front of the page. */
-    if ((outcome == HOST_ADDED || outcome == HOST_STARTED) && request->source != DD_SOURCE_CAPTURE) {
+    /* A download Chrome handed over by itself must not pull Delta in front of the page, except a torrent:
+       it waits for the user to choose its files. */
+    int torrent = request->kind == DD_REQUEST_TORRENT_FILE || !_wcsnicmp(request->url, L"magnet:", 7);
+    if ((outcome == HOST_ADDED || outcome == HOST_STARTED) && (request->source != DD_SOURCE_CAPTURE || torrent)) {
         if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
         SetForegroundWindow(window);
     }

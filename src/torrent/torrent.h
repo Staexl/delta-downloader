@@ -111,6 +111,7 @@ typedef struct {
     int seed_ratio_percent;         /* after completion keep seeding until uploaded >= percent of total_wanted.
                                        0 = stop when complete, negative = seed until stopped */
     TorHost host;
+    int hold_after_metadata;        /* magnet: fetch the file list, then stop before any content moves */
 } TorConfig;
 
 /* Process-wide setup (Winsock, shared listener and DHT). Idempotent; returns 1 on success. */
@@ -152,6 +153,8 @@ int tor_get_trackers(TorSession *session, TorTrackerInfo *out, int capacity);
 int tor_get_piece_map(TorSession *session, unsigned char *out, int capacity);
 /* Select or skip a file. Allowed before start and while running. Returns 1 on success. */
 int tor_set_file_wanted(TorSession *session, int index, int wanted);
+/* Clear (or set) the hold described in TorConfig; harmless once the metadata is known. */
+void tor_set_hold(TorSession *session, int hold);
 /* Change limits on a live session. */
 void tor_set_limits(TorSession *session, int max_peers, int seed_ratio_percent);
 

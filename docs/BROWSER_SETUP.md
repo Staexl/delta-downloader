@@ -1,6 +1,6 @@
 # Connect Chrome or Edge to Delta
 
-The browser extension (version 1.2.0) hands things from your browser to the Delta Downloader app on this computer:
+The browser extension (version 1.4.0) hands things from your browser to the Delta Downloader app on this computer:
 
 - **Your browser's downloads.** Delta takes them with the page's cookies and referrer, so sign-in links and hotlink-protected files work. If Delta cannot take one, Chrome keeps it.
 - **Videos.** Direct video files and HLS streams (`.m3u8`) are saved by Delta. Video pages (YouTube and similar) go through yt-dlp.
@@ -14,7 +14,7 @@ Two small pieces make it work. The extension lives in the browser. A "native mes
 2. **Load the extension.**
    - Chrome: open `chrome://extensions`. Edge: open `edge://extensions`.
    - Turn on **Developer mode**, choose **Load unpacked**, and pick the project's `browser-extension` folder.
-   - Copy the **ID** the browser shows for "Delta Downloader" (32 letters, a to p). The version should read 1.2.0.
+   - Copy the **ID** the browser shows for "Delta Downloader" (32 letters, a to p). The version should read 1.4.0.
 3. **Register the host.** In PowerShell, from the project folder:
 
    ```
@@ -35,7 +35,7 @@ If you load the same folder in both Chrome and Edge the extension ID is normally
 
 ## Updating from an older version
 
-Replace the files in the `browser-extension` folder (keep the same folder so the ID stays the same), then open `chrome://extensions` and press **Reload** on Delta Downloader. Version 1.2.0 asks for new permissions (below); the browser may show the extension as needing review until you accept them.
+Replace the files in the `browser-extension` folder (keep the same folder so the ID stays the same), then open `chrome://extensions` and press **Reload** on Delta Downloader. Version 1.2.0 asked for new permissions (below) and 1.3.0 and 1.4.0 add none; the browser may show the extension as needing review until you accept them.
 
 ## Permissions, and why
 
@@ -60,6 +60,7 @@ No remote code, no analytics, nothing is sent anywhere except to the Delta progr
 - **Magnet links:** a normal click on a magnet link goes to Delta. If Delta cannot take it, the browser opens it the usual way.
 - **Right-click** a link, image, video or audio element: **Download with Delta Downloader**. On a video: **Download this video with Delta**. On the page itself: **Download the video on this page with Delta**.
 - **Videos on a page:** the toolbar icon shows how many videos or streams it saw on the current tab. Open the toolbar window to see the list and press **Download** next to one. **Download the video on this page (yt-dlp)** hands the whole page to yt-dlp.
+- **Video or MP3, and the quality** (1.3.0): above the video list, choose **Video** or **MP3 audio**, and for video a quality: **Best quality**, or a cap from 2160p down to 360p. Delta takes the largest picture that fits the cap (the smallest one when every picture is taller). **MP3 audio** saves the sound only, with the title, artist and the thumbnail as cover art; it needs ffmpeg. The choice is remembered, shown next to each video in the list, and also used by the right-click menu and the button over videos, which reads **Download MP3** in MP3 mode.
 - **Hover over a video** (at least 240 by 135 pixels) and a **Download** button appears in its corner. It is hidden in full screen. With the keyboard: focus the video, press Tab, then Enter.
 - After a send, the toolbar icon shows a green check for a few seconds when Delta took it, or a red `!` when it did not. The toolbar window shows the last result.
 - Delta starts by itself if it is not running. Downloads caught from the browser do not bring Delta to the front.
@@ -73,7 +74,7 @@ winget install yt-dlp.yt-dlp
 winget install Gyan.FFmpeg
 ```
 
-Open Delta again afterwards. The toolbar window shows which one is missing and has a Copy button. Direct video files and plain HLS streams do not need them.
+Open Delta again afterwards. The toolbar window shows which one is missing and has a Copy button. Direct video files and plain HLS streams do not need them, unless you save them as MP3: MP3 always needs ffmpeg.
 
 ## Exactly what `install-browser.ps1` writes
 
@@ -106,6 +107,7 @@ removes the two registry keys and the manifest file (`-Uninstall -DryRun` only l
 | "Delta is open but not answering" | Delta's window exists but is busy or hung. Wait a moment; if it stays, close Delta from Task Manager and try again. |
 | "Delta could not add this download." | Delta declined it (list full, bad destination, unreadable torrent). Chrome keeps the download. Check Delta. |
 | "Video pages need yt-dlp. Install it with: winget install yt-dlp.yt-dlp" | See the winget commands above. |
+| "MP3 needs ffmpeg. Install it with: winget install Gyan.FFmpeg" | Install ffmpeg with that command, open Delta again, then send the video again (or choose **Video** instead). |
 | "Delta can't use this link." | Delta rejected the address (for example it is too long or has a user name in it). Use the direct link. |
 | The extension does nothing after an update | Open `chrome://extensions` and press Reload on Delta Downloader, then refresh open tabs (older tabs keep the old page script until refreshed). |
 | A download still goes to Chrome | Catching is switched off in the toolbar window, you held Alt, the link was a `blob:` or form download, or Delta refused it (see the notification). |

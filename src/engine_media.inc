@@ -17,7 +17,9 @@ static void media_update(void *context, const YtState *state, int kind) {
         job->pub.total = state->size;
         if (!state->merging) job->pub.detail[0] = 0;
     } else if (kind == YT_LINE_MERGING) {
-        copy_text(job->pub.detail, DD_DETAIL_LEN, L"Merging video and sound");
+        /* ffmpeg is at work: turning the sound into an MP3, joining separate video and sound, or tidying one file. */
+        copy_text(job->pub.detail, DD_DETAIL_LEN, job->request && job->request->format == DD_FORMAT_MP3 ? L"Converting to MP3"
+            : state->joining ? L"Merging video and sound" : L"Finishing the video");
     } else if (kind == YT_LINE_TITLE && !state->file[0]) {
         /* The title names the job until yt-dlp reports the file itself. */
         wchar_t name[DD_NAME_LEN];
@@ -56,8 +58,9 @@ static void media_run(InternalJob *job) {
             to->expires = from->expires;
         }
     }
+    int format = request ? request->format : DD_FORMAT_BEST;
     YtJob run = { job->pub.url, folder, temp, request ? request->referrer : NULL, request ? request->user_agent : NULL,
-        cookies, cookie_count, media_update, media_cancelled, job };
+        cookies, cookie_count, media_update, media_cancelled, job, request_format_height(format), format == DD_FORMAT_MP3 };
     YtOutcome outcome;
     int result = ytdlp_download(&run, &outcome);
     free(cookies);

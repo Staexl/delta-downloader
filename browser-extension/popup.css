@@ -43,5 +43,24 @@ button.secondary:hover{background:var(--raised)}
 .row{display:flex;gap:8px;margin-top:8px}.row button{flex:1}
 button:focus-visible,textarea:focus-visible{outline:2px solid #fff;outline-offset:2px}
 button:disabled{opacity:.55;cursor:wait}
+/* what page videos and streams are saved as (2.2): Video | MP3 audio, and a picture limit for video */
+.format{display:flex;gap:8px;align-items:stretch}
+.seg{position:relative;flex:none;display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:9px;background:var(--panel);border:1px solid var(--line)}
+.seg::before{content:"";position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:6px;background:var(--accent);box-shadow:0 1px 6px rgba(0,0,0,.35);transition:transform .2s cubic-bezier(.2,.8,.25,1)}
+.seg:has(input[value="mp3"]:checked)::before{transform:translateX(100%)}
+.seg label{position:relative;z-index:1;display:block;cursor:pointer}
+.seg input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.seg span{display:block;padding:7px 12px;border-radius:6px;text-align:center;white-space:nowrap;font:600 12.5px 'Segoe UI',sans-serif;color:var(--text-2);transition:color .2s}
+.seg label:hover span{color:var(--text)}
+.seg input:checked + span{color:var(--ink)}
+.seg input:focus-visible + span{outline:2px solid #fff;outline-offset:1px}
+select{flex:1;min-width:0;min-height:34px;padding:0 30px 0 11px;border:1px solid var(--field);border-radius:8px;appearance:none;cursor:pointer;color:var(--text);font:600 12.5px 'Segoe UI',sans-serif;background:var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a0b4ce' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 11px center;transition:opacity .2s,border-color .15s}
+select:hover:not(:disabled){border-color:var(--accent)}
+select:focus-visible{outline:2px solid #fff;outline-offset:2px}
+select:disabled{opacity:.4;cursor:default}
+select option{background:var(--panel);color:var(--text)}
+.hint{margin:7px 0 10px;color:var(--text-3);font-size:12px;line-height:1.4}
+.hint.warn{color:var(--warn)}
+@media (prefers-reduced-motion:reduce){.seg::before,.seg span,select{transition:none}}
 .result{margin:0;min-height:20px;color:var(--text-2);font-size:12.5px}
 .result.ok::before{content:"✓ ";color:var(--ok)}.result.bad::before{content:"! ";color:var(--err);font-weight:700}

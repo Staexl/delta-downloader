@@ -3,6 +3,8 @@
 import { call, onEvent } from './bridge.js';
 import * as fmt from './format.js';
 import { createMidnightScene } from './scene-midnight.js';
+import { createGridScene } from './scene-grid.js';
+import { createOceanScene } from './scene-ocean.js';
 import { createConcert } from './scene-caramella.js';
 
 const $ = (selector, scope = document) => scope.querySelector(selector);
@@ -38,6 +40,8 @@ const STATUS = {
 const THEMES = {
   midnight: { caption: '#071426', text: '#e4eefc', dark: true },
   caramella: { caption: '#ffe2f7', text: '#351149', dark: false },
+  grid: { caption: '#ffffff', text: '#0b0b0c', dark: false },
+  ocean: { caption: '#18111d', text: '#fbeef6', dark: true },
 };
 
 // Stream jobs (2.1): "hls" is a native stream playlist, "media" a page video handed to yt-dlp.
@@ -45,7 +49,19 @@ const KIND_LABEL = { hls: 'Stream', media: 'Video page' };
 const isStream = (job) => job.kind === 'hls' || job.kind === 'media';
 const TOOLS_PANE = 'Browser and video';
 const TOOL_HINT = /yt-dlp|ffmpeg|winget/i;
-const isMerging = (job) => job.kind === 'media' && job.status === 'downloading' && /merging/i.test(job.detail || '');
+// yt-dlp's last step (2.2): joining video and sound, converting to MP3 or finishing a single file.
+const isMerging = (job) => job.kind === 'media' && job.status === 'downloading' && /^(merging|converting|finishing)/i.test(job.detail || '');
+/** What a stream job is saved as (2.2): "best", a height cap such as "720p", or "mp3". */
+const formatOf = (job) => (isStream(job) && job.format ? job.format : 'best');
+const formatLabel = (format) => (format === 'mp3' ? 'MP3 audio' : format === 'best' ? 'Best quality' : `Up to ${format}`);
+const MERGE_NOTE = {
+  Converting: 'ffmpeg is making the MP3 with title and cover art.',
+  Merging: 'ffmpeg is joining the video and sound into one file.',
+  Finishing: 'yt-dlp is putting the finished video in place.',
+};
+/** The Add dialog's hint under "Save as". */
+const formatHint = (format) => (format === 'mp3' ? 'Sound only: yt-dlp and ffmpeg make an MP3 with the title, artist and cover art.'
+  : format === 'best' ? 'The best picture and sound on offer.' : `Up to ${format}: the largest size that fits.`);
 const needsTool = (job) => isStream(job) && job.status === 'error' && TOOL_HINT.test(job.error || '');
 /** The segment counts of a stream job, or null while the engine has not read the playlist yet. */
 const segmentsOf = (job) => (job.segments && job.segments.total > 0 ? job.segments : null);
@@ -127,7 +143,7 @@ async function run(cmd, args) {
 
 function typeTile(job) {
   const category = job.kind === 'torrent' ? 'torrent' : job.category;
-  const fallback = job.kind === 'hls' ? 'hls' : job.kind === 'media' ? 'vid' : 'file';
+  const fallback = job.kind === 'hls' ? 'hls' : job.kind === 'media' ? (formatOf(job) === 'mp3' ? 'mp3' : 'vid') : 'file';
   const label = job.kind === 'torrent' && job.files !== 1 ? 'tor' : (fmt.extension(job.name) || fallback).slice(0, 4);
   return { category, label };
 }
@@ -135,7 +151,7 @@ function typeTile(job) {
 function statusWord(job) {
   if (job.status === 'waiting' && job.retryIn > 0) return `Retry in ${fmt.duration(job.retryIn)}`;
   if (job.status === 'connecting' && job.retries > 0) return 'Reconnecting';
-  if (isMerging(job)) return 'Merging';
+  if (isMerging(job)) return /^converting/i.test(job.detail) ? 'Converting' : /^finishing/i.test(job.detail) ? 'Finishing' : 'Merging';
   return STATUS[job.status].word;
 }
 
@@ -399,7 +415,7 @@ function stageStats(job) {
     const segments = segmentsOf(job);
     parts.push(stat('Segments', segments ? `${segments.done}<small>of ${segments.total}</small>` : dash));
   } else if (job.kind === 'media') {
-    parts.push(stat('Tool', 'yt-dlp'));
+    parts.push(stat('Format', escapeHtml(formatLabel(formatOf(job)))));
   } else {
     parts.push(stat('Connections', job.status === 'downloading' ? String(job.connections) : dash));
   }
@@ -409,6 +425,7 @@ function stageStats(job) {
 function stageNote(job) {
   if (job.status === 'error') return job.error;
   if (job.kind === 'hls' && /^segment/i.test(job.detail || '') && job.status !== 'waiting') return '';   // the Segments stat says it
+  if (isMerging(job)) return MERGE_NOTE[statusWord(job)];   // the status word already names the step
   if (job.detail) return job.detail;
   if (job.status === 'completed') return job.hashVerified ? `Checksum verified · ${job.path}` : job.path;
   if (job.status === 'paused') return job.kind === 'http' && !job.resumable && job.done > 0 ? 'This server does not confirm resume; the download may restart.' : 'Kept on disk. Resume when you are ready.';
@@ -482,11 +499,70 @@ function renderStage() {
 
 const midnight = createMidnightScene($('#scene'));
 const concert = createConcert($('.concert'));
+const grid = createGridScene($('#scene-grid'));
+
+/** Everything the Grid scene draws, taken from the snapshot: the selected file's bytes as lanes, plus the queue. */
+function gridModel(job) {
+  const sized = state.jobs.filter((entry) => entry.total > 0);
+  const totalBytes = sized.reduce((sum, entry) => sum + entry.total, 0);
+  const model = {
+    selected: null,
+    jobs: state.jobs.map((entry) => ({
+      id: entry.id, name: entry.name, status: entry.status, progress: entry.status === 'completed' ? 1 : progressOf(entry),
+      known: entry.total > 0 || entry.kind === 'hls', rate: entry.rate, kind: entry.kind, category: entry.category,
+    })),
+    totalRate: state.jobs.reduce((sum, entry) => sum + (entry.status === 'downloading' ? entry.rate : 0), 0),
+    history: state.totalHistory,
+    historyCount: state.historyCount || 0,
+    queueProgress: totalBytes > 0 ? sized.reduce((sum, entry) => sum + Math.min(entry.done, entry.total), 0) / totalBytes : 0,
+  };
+  if (!job) return model;
+  const known = job.total > 0 || job.kind === 'hls';
+  const progress = job.status === 'completed' ? 1 : known ? progressOf(job) : 0;
+  const detail = state.detail && state.detail.job === job.id ? state.detail : null;
+  let lanes = [];
+  if (known) {
+    if (job.kind === 'http' && detail && detail.segments && detail.segments.length) lanes = detail.segments.map((segment) => fmt.fraction(segment.done, segment.size));
+    else if (job.kind === 'torrent') lanes = new Array(Math.max(1, Math.min(8, job.peers || 1))).fill(progress);
+    else lanes = new Array(Math.max(1, Math.min(8, job.connections || 1))).fill(progress);
+    if (job.status === 'completed') lanes = lanes.map(() => 1);
+  }
+  model.selected = {
+    id: job.id, name: job.name, kind: job.kind, category: job.category, status: job.status, word: typeTile(job).label.toUpperCase(),
+    progress, known, rate: job.rate, upRate: job.status === 'seeding' ? job.upSpeed || 0 : 0, lanes, detail: job.detail || '',
+  };
+  return model;
+}
+
+const ocean = createOceanScene($('#scene-ocean'));
+
+/** The Ocean Drive model: the selected job, every job, and the totals, all straight from the snapshot. */
+function oceanModel(job, lanes) {
+  const known = (entry) => entry.total > 0 || entry.kind === 'hls';
+  const doneOf = (entry) => (entry.status === 'completed' ? 1 : progressOf(entry));
+  const jobs = state.jobs.map((entry) => ({ id: entry.id, name: entry.name, status: entry.status, progress: doneOf(entry), known: known(entry), rate: entry.rate || 0, kind: entry.kind, category: entry.category }));
+  let selected = null;
+  if (job) {
+    selected = { id: job.id, name: job.name, kind: job.kind, category: job.category, status: job.status, progress: doneOf(job), known: known(job),
+      rate: job.rate || 0, upRate: job.status === 'seeding' ? job.upSpeed || 0 : 0, detail: job.detail || '',
+      // The engine still says 'downloading' while ffmpeg converts or merges: the blade names the real step, like the card.
+      phase: isMerging(job) ? statusWord(job).toLowerCase() : '',
+      // Torrents and streams carry no per-segment data: every lane sits at the job's progress.
+      lanes: job.kind === 'torrent' ? new Array(Math.max(1, lanes.length)).fill(doneOf(job)) : lanes };
+  }
+  const totalRate = state.jobs.reduce((sum, entry) => sum + (entry.status === 'downloading' ? entry.rate || 0 : 0), 0);
+  const sized = state.jobs.filter(known);
+  const total = sized.reduce((sum, entry) => sum + (entry.kind === 'hls' && entry.segments ? entry.segments.total : entry.total), 0);
+  const done = sized.reduce((sum, entry) => sum + (entry.kind === 'hls' && entry.segments ? entry.segments.done : entry.status === 'completed' ? entry.total : entry.done), 0);
+  return { selected, jobs, totalRate, history: state.totalHistory, queueProgress: total > 0 ? Math.min(1, done / total) : 0 };
+}
+
 
 function updateScenes(job) {
   const moving = state.jobs.some((entry) => entry.status === 'downloading' && entry.rate > 0);
   concert.update({ active: moving, history: state.totalHistory });
-  if (!job) { midnight.update({ active: false, done: false, failed: false, progress: 0, lanes: [], rate: 0 }); return; }
+  grid.update(gridModel(job));
+  if (!job) { midnight.update({ active: false, done: false, failed: false, progress: 0, lanes: [], rate: 0 }); ocean.update(oceanModel(null, [])); return; }
   let lanes;
   const detail = state.detail && state.detail.job === job.id ? state.detail : null;
   if (job.kind === 'http' && detail && detail.segments && detail.segments.length) lanes = detail.segments.map((segment) => fmt.fraction(segment.done, segment.size));
@@ -500,6 +576,7 @@ function updateScenes(job) {
     lanes,
     rate: job.rate,
   });
+  ocean.update(oceanModel(job, lanes));
 }
 
 function applyMotion() {
@@ -509,6 +586,8 @@ function applyMotion() {
     && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   midnight.setRunning(full && root.dataset.theme === 'midnight');
   concert.setRunning(full && root.dataset.theme === 'caramella');
+  grid.setRunning(full && root.dataset.theme === 'grid');
+  ocean.setRunning(full && root.dataset.theme === 'ocean');
 }
 
 /* ------------------------------------------------------------------ inspector */
@@ -556,9 +635,13 @@ function inspectorOverview(job, detail) {
   } else if (job.kind === 'hls') {
     const segments = segmentsOf(job);
     if (segments) rows.push(fact('Segments', job.status === 'completed' ? `${segments.total} joined into one file` : `${segments.done} of ${segments.total} saved · size is an estimate until the last one`));
+    if (formatOf(job) !== 'best') rows.push(fact('Quality', escapeHtml(`Up to ${job.format}, the largest picture in the playlist that fits`)));
     rows.push(fact('Resume', job.status === 'completed' ? 'Not needed' : 'Finished segments are kept. Pausing or losing the connection continues from the next one.'));
   } else if (job.kind === 'media') {
-    rows.push(fact('Tool', 'yt-dlp, with ffmpeg joining video and sound'));
+    const mp3 = formatOf(job) === 'mp3';
+    const format = formatOf(job);
+    rows.push(fact('Format', escapeHtml(mp3 ? 'MP3 audio with the title, artist and cover art' : format === 'best' ? 'Best picture and sound the site offers' : `Up to ${format}, the largest size that fits`)));
+    rows.push(fact('Tool', mp3 ? 'yt-dlp, with ffmpeg making the MP3' : 'yt-dlp, with ffmpeg joining video and sound'));
     rows.push(fact('Resume', job.status === 'completed' ? 'Not needed' : 'The part already saved is kept and continued.'));
   } else {
     if (detail?.infoHash) rows.push(fact('Info hash', `<span class="mono">${escapeHtml(detail.infoHash)}</span>`));
@@ -744,6 +827,7 @@ async function refreshDetail() {
 
 function sampleHistory() {
   const down = state.jobs.reduce((sum, job) => sum + (job.status === 'downloading' ? job.rate : 0), 0);
+  state.historyCount = (state.historyCount || 0) + 1;
   state.totalHistory.push(down);
   if (state.totalHistory.length > 60) state.totalHistory.shift();
 }
@@ -952,6 +1036,9 @@ function updateAddForm() {
   $('#add-kind-choice').hidden = kind === 'hls';
   $('#add-kind-hint').hidden = kind !== 'hls';
   $('#add-kind-label').textContent = kind === 'hls' ? 'Stream playlist (.m3u8)' : 'This link is';
+  // Stream playlists and page videos can be capped to a picture height or saved as MP3 (2.2).
+  $('#add-format-field').hidden = !(playlists + (singleWeb && kind === 'media' ? 1 : 0));
+  $('#add-format-hint').textContent = formatHint($('#add-format').value);
   $('#add-name-field').hidden = !singleWeb;
   $('#add-name-label').textContent = kind === 'file' ? 'File name' : 'Title';
   $('#add-name').placeholder = kind === 'file' ? 'Keep the name the server suggests' : 'Keep the title the stream or page gives';
@@ -1010,6 +1097,7 @@ function openAdd({ text = '', torrent = null } = {}) {
   $('#add-connections').value = '0';
   $('#add-more').open = false;
   $$('[name="add-kind"]').forEach((radio) => { radio.checked = radio.value === 'file'; });
+  $('#add-format').value = 'best';
   showError($('#add-error'), '');
   addTorrent = null;
   renderAddTorrent();
@@ -1036,10 +1124,11 @@ async function submitAdd(start) {
   // Stream playlists and page videos have their own command; everything else goes through the normal add.
   const single = web.length === 1 && !magnets.length;
   const streams = web.filter((url) => isPlaylist(url) || (single && addKind(web) === 'media'));
+  const format = $('#add-format').value;
   for (const url of streams) {
     const title = single ? $('#add-name').value.trim() : '';
     try {
-      const reply = await call('addStream', { url, kind: isPlaylist(url) ? 'hls' : 'media', ...(title ? { title } : {}), dir, start });
+      const reply = await call('addStream', { url, kind: isPlaylist(url) ? 'hls' : 'media', ...(title ? { title } : {}), ...(format !== 'best' ? { format } : {}), dir, start });
       added += 1; lastId = reply.job;
     } catch (error) { problems.push(error.message); }
   }
@@ -1222,6 +1311,8 @@ async function submitSettings() {
 
 /* ------------------------------------------------------------------ theme and motion */
 
+const THEME_ORDER = ['midnight', 'caramella', 'grid', 'ocean'];
+
 function setTheme(name, announce = true) {
   if (!THEMES[name]) name = 'midnight';
   root.dataset.theme = name;
@@ -1254,7 +1345,7 @@ function setStage(on) {
 function wire() {
   $('#btn-add').addEventListener('click', () => openAdd());
   $('#btn-settings').addEventListener('click', () => openSettings());
-  $('#btn-theme').addEventListener('click', () => setTheme(root.dataset.theme === 'midnight' ? 'caramella' : 'midnight'));
+  $('#btn-theme').addEventListener('click', () => setTheme(THEME_ORDER[(THEME_ORDER.indexOf(root.dataset.theme) + 1) % THEME_ORDER.length]));
   $('#btn-resume-all').addEventListener('click', async () => { await run('startAll'); refresh(); });
   $('#btn-pause-all').addEventListener('click', async () => { await run('pauseAll'); refresh(); });
   $('#btn-stage').addEventListener('click', () => setStage(root.dataset.stage === 'off'));
@@ -1373,6 +1464,7 @@ function wire() {
   });
   $('#add-open-tools').addEventListener('click', () => { addDialog.close(); openSettings(TOOLS_PANE); });
   $$('[name="add-kind"]').forEach((radio) => radio.addEventListener('change', updateAddForm));
+  $('#add-format').addEventListener('change', updateAddForm);
   $('#set-export-json').addEventListener('click', () => exchange('export', { format: 'json' }));
   $('#set-export-csv').addEventListener('click', () => exchange('export', { format: 'csv' }));
   $('#set-import').addEventListener('click', () => exchange('import'));

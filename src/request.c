@@ -12,12 +12,17 @@
 #define MAX_EXACT_NUMBER 9007199254740992.0    /* 2^53: larger numbers do not survive re-serialization */
 
 static const wchar_t *const MEMBERS[] = { L"v", L"action", L"kind", L"url", L"referrer", L"userAgent", L"filename",
-    L"title", L"size", L"source", L"cookies" };
+    L"title", L"size", L"source", L"cookies", L"format" };
 static const wchar_t *const COOKIE_MEMBERS[] = { L"name", L"value", L"domain", L"path", L"secure", L"hostOnly",
     L"httpOnly", L"expires" };
 static const wchar_t *const ACTIONS[] = { L"add", L"ping" };
 static const wchar_t *const KINDS[] = { L"auto", L"hls", L"page", L"torrent-file" };
 static const wchar_t *const SOURCES[] = { L"menu", L"popup", L"capture", L"media", L"overlay", L"magnet-click" };
+/* In DDFormat order (delta.h); the first is the default. */
+static const wchar_t *const FORMATS[] = { L"best", L"2160p", L"1440p", L"1080p", L"720p", L"480p", L"360p", L"mp3" };
+static const int FORMAT_HEIGHTS[] = { 0, 2160, 1440, 1080, 720, 480, 360, 0 };
+_Static_assert(sizeof(FORMATS) / sizeof(*FORMATS) == DD_FORMAT_COUNT && sizeof(FORMAT_HEIGHTS) / sizeof(*FORMAT_HEIGHTS) == DD_FORMAT_COUNT,
+    "one name and one height per DDFormat");
 #define COUNT(list) ((int)(sizeof(list) / sizeof(*(list))))
 
 /* ------------------------------------------------------------ strict syntax (RFC 8259) */
@@ -349,6 +354,10 @@ static int read_request(DDRequest *request) {
         || (request->filename && (!request->filename[0] || wcslen(request->filename) > 255))) return 0;
     if (!optional_text(tree, L"title", &request->title) || (request->title && wcslen(request->title) > 300)) return 0;
     if (!optional_amount(tree, L"size", -1, &request->size)) return 0;
+    /* What a stream or page video is saved as. Any other kind ignores it, but the value must still be one we know. */
+    int format;
+    if (!optional_choice(tree, L"format", FORMATS, COUNT(FORMATS), &format)) return 0;
+    if (kind == DD_REQUEST_HLS || kind == DD_REQUEST_PAGE) request->format = format;
     const JsonValue *cookies = json_member(tree, L"cookies");
     if (!cookies) return 1;
     if (cookies->type != JSON_ARRAY || cookies->count > DD_REQUEST_MAX_COOKIES) return 0;
@@ -418,6 +427,7 @@ wchar_t *request_serialize(const DDRequest *request) {
         if (request->title) jo_kstring(&out, L"title", request->title);
         if (request->size >= 0) jo_knumber(&out, L"size", request->size);
         jo_kstring(&out, L"source", SOURCES[request->source]);
+        if (request->format > DD_FORMAT_BEST && request->format < DD_FORMAT_COUNT) jo_kstring(&out, L"format", FORMATS[request->format]);
         if (request->cookie_count) {
             jo_key(&out, L"cookies");
             jo_begin_array(&out);
@@ -441,6 +451,19 @@ wchar_t *request_serialize(const DDRequest *request) {
     return jo_take(&out);
 }
 
+int request_format_parse(const wchar_t *text) {
+    for (int i = 0; text && i < COUNT(FORMATS); ++i) if (!wcscmp(text, FORMATS[i])) return i;
+    return -1;
+}
+
+const wchar_t *request_format_name(int format) {
+    return format >= 0 && format < COUNT(FORMATS) ? FORMATS[format] : NULL;
+}
+
+int request_format_height(int format) {
+    return format >= 0 && format < COUNT(FORMAT_HEIGHTS) ? FORMAT_HEIGHTS[format] : 0;
+}
+
 void request_add_options(const DDRequest *request, DDAddOptions *options) {
     ZeroMemory(options, sizeof(*options));
     if (request->version < 2) return;
@@ -450,6 +473,7 @@ void request_add_options(const DDRequest *request, DDAddOptions *options) {
     options->title = request->title;
     options->cookies = request->cookies;
     options->cookie_count = request->cookie_count;
+    options->format = request->format;
     /* Every protocol-2 add comes from the browser (caught download, menu, popup, video): an existing file of the
        same name gets "name (2).ext" instead of a refusal. */
     options->rename_if_exists = 1;

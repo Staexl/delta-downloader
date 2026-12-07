@@ -35,7 +35,7 @@ static void name_instance(void) {
    add "--state <folder>", which is passed on to an instance this host has to start, so it never touches the
    owner's real data. Links and cookies never go on a command line: a running Delta gets the request through
    WM_COPYDATA, and a Delta this host starts gets it the same way once its window is up. */
-enum { HOST_INVALID, HOST_ADDED, HOST_STARTED, HOST_PONG, HOST_REFUSED, HOST_NEEDS_TOOL, HOST_UNRESPONSIVE, HOST_NOT_STARTED };
+enum { HOST_INVALID, HOST_ADDED, HOST_STARTED, HOST_PONG, HOST_REFUSED, HOST_NEEDS_TOOL, HOST_NEEDS_FFMPEG, HOST_UNRESPONSIVE, HOST_NOT_STARTED };
 
 static const struct { const char *code, *message; } HOST_REPLIES[] = {
     [HOST_INVALID] = { "invalid", "Delta can't use this link." },
@@ -44,6 +44,7 @@ static const struct { const char *code, *message; } HOST_REPLIES[] = {
     [HOST_PONG] = { "pong", "Delta " DD_VERSION_TEXT },
     [HOST_REFUSED] = { "refused", "Delta could not add this download." },
     [HOST_NEEDS_TOOL] = { "needs-tool", "Video pages need yt-dlp. Install it with: winget install yt-dlp.yt-dlp" },
+    [HOST_NEEDS_FFMPEG] = { "needs-tool", "MP3 needs ffmpeg. Install it with: winget install Gyan.FFmpeg" },
     [HOST_UNRESPONSIVE] = { "unresponsive", "Delta is open but not answering. Try again in a moment." },
     [HOST_NOT_STARTED] = { "not-started", "Delta could not be started. Open it once from its own folder." },
 };
@@ -101,6 +102,7 @@ static int deliver_request(const DDRequest *request, const wchar_t *state) {
     else if (result == DD_REQUEST_ADDED) outcome = started ? HOST_STARTED : HOST_ADDED;
     else if (result == DD_REQUEST_INVALID) outcome = HOST_INVALID;
     else if (result == DD_REQUEST_NEEDS_TOOL) outcome = HOST_NEEDS_TOOL;
+    else if (result == DD_REQUEST_NEEDS_FFMPEG) outcome = HOST_NEEDS_FFMPEG;
     else outcome = HOST_REFUSED;   /* 2, or 0 from a build that does not know this hand-off */
     free(payload);
     /* A download Chrome handed over by itself must not pull Delta in front of the page. */

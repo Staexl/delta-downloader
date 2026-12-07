@@ -1,4 +1,4 @@
-// Real-Chrome harness for the Delta browser extension (1.2.0). Stdlib only (Node 22+).
+// Real-Chrome harness for the Delta browser extension (1.4.0). Stdlib only (Node 22+).
 // Starts a separate Chrome (own --user-data-dir under tests\runs, window placed off-screen because headless Chrome has
 // no contextMenus API), loads browser-extension\ through Extensions.loadUnpacked, replaces chrome.runtime.sendNativeMessage
 // inside the service worker with a recorder, and drives fixture pages. Nothing is registered anywhere; the owner's
@@ -95,7 +95,7 @@ const RECORDER = `(() => {
     const n = globalThis.__native;
     n.calls.push({host, message: JSON.parse(JSON.stringify(message))});
     let reply;
-    if (message.action === 'ping') reply = {ok: true, code: 'pong', message: 'Delta 2.1.0', version: '2.1.0', running: true, tools: n.tools};
+    if (message.action === 'ping') reply = {ok: true, code: 'pong', message: 'Delta 2.2.0', version: '2.2.0', running: true, tools: n.tools};
     else if (n.mode === 'ok') reply = {ok: true, code: 'added', message: 'Sent to Delta.'};
     else reply = {ok: false, code: 'refused', message: 'Delta could not add this download.'};
     setTimeout(() => cb(reply), n.delay);
@@ -111,8 +111,8 @@ let linksPage;
 
 addCase('setup', async () => {
   const manifest = await inSw('chrome.runtime.getManifest()');
-  check('manifest is 1.2.0 with the contract permissions',
-    manifest.version === '1.2.0' && ['contextMenus', 'nativeMessaging', 'storage', 'downloads', 'cookies', 'webRequest', 'notifications'].every((p) => manifest.permissions.includes(p))
+  check('manifest is 1.4.0 with the contract permissions',
+    manifest.version === '1.4.0' &&['contextMenus', 'nativeMessaging', 'storage', 'downloads', 'cookies', 'webRequest', 'notifications'].every((p) => manifest.permissions.includes(p))
     && manifest.host_permissions.includes('<all_urls>'), manifest.permissions);
   const icons = await Promise.all([16, 32, 48, 128].map((s) => evaluate(sw, `fetch(chrome.runtime.getURL('icons/icon-${s}.png')).then(r => r.blob()).then(b => b.size > 100)`)));
   check('icons 16/32/48/128 load', icons.every(Boolean));
@@ -314,10 +314,11 @@ addCase('video', async () => {
   check('video: list removed when the tab closes', removed === true);
 });
 
-async function pillBox(page) {
+// A button inside the pill's closed shadow root, found by one of its attributes (the main one is class "go").
+async function pillBox(page, name = 'class', value = 'go') {
   const { nodes } = await send('DOM.getFlattenedDocument', { depth: -1, pierce: true }, page.session);
-  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
-  const button = nodes.find((n) => n.nodeName === 'BUTTON' && (!byId.has(n.parentId) || byId.get(n.parentId).nodeType === 11));
+  const has = (n) => { const a = n.attributes || []; for (let i = 0; i < a.length; i += 2) if (a[i] === name && a[i + 1].split(' ').includes(value)) return true; return false; };
+  const button = nodes.find((n) => n.nodeName === 'BUTTON' && has(n));
   if (!button) return null;
   try {
     const { model } = await send('DOM.getBoxModel', { nodeId: button.nodeId }, page.session);
@@ -347,6 +348,23 @@ addCase('overlay', async () => {
   const [call] = await newCalls(before);
   const m = call && call.message;
   check('overlay: click sends the video with source overlay', m && m.source === 'overlay' && m.kind === 'auto' && m.url.endsWith('/media/clip.mp4') && m.v === 2, m && { source: m.source, kind: m.kind, url: m.url });
+
+  // the little arrow beside it opens the MP3 / picture-size menu, which writes the popup's own setting
+  const more = await pillBox(page, 'class', 'more');
+  check('overlay: the pill has a format menu button', !!more, more);
+  if (more) {
+    await move(page, more.x, more.y);
+    await mouseClick(page, [more.x, more.y]);
+    const mp3 = await waitFor(() => pillBox(page, 'data-value', 'mp3'), 3000);
+    check('overlay: the menu offers MP3', !!mp3);
+    if (mp3) {
+      await mouseClick(page, [mp3.x, mp3.y]);
+      const saved = await waitFor(async () => { const v = await inSw(`chrome.storage.local.get(['videoMode'])`); return v.videoMode === 'mp3' ? v : null; }, 3000);
+      check('overlay: choosing MP3 saves the same setting the popup uses', !!saved, saved);
+    }
+    await inSw(`chrome.storage.local.set({videoMode: 'video', videoQuality: 'best'})`);
+    await sleep(200);
+  }
 
   await move(page, 800, 600);
   await sleep(1100);

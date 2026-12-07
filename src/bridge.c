@@ -22,6 +22,8 @@
 #define PIECE_CELLS 240
 /* A page video without yt-dlp (the host's needs-tool reply says the same). */
 #define NEEDS_YTDLP L"Video pages need yt-dlp. Install it with: winget install yt-dlp.yt-dlp"
+/* An MP3 without ffmpeg (the host's needs-tool reply for hand-off code 5 says the same). */
+#define NEEDS_FFMPEG_MP3 L"MP3 needs ffmpeg. Install it with: winget install Gyan.FFmpeg"
 
 static DDJob *g_snapshot;                 /* reused buffer; the bridge only runs on the UI thread */
 static wchar_t g_own_clipboard[DD_URL_LEN];
@@ -240,6 +242,8 @@ static void write_job(JsonOut *out, const DDJob *job, ULONGLONG now) {
         wchar_t page[DD_URL_LEN];
         dd_job_page(job->id, page, DD_URL_LEN);
         jo_kstring(out, L"page", page);
+        const wchar_t *format = request_format_name(dd_job_format(job->id));
+        jo_kstring(out, L"format", format ? format : L"best");
         if (job->kind == DD_KIND_HLS) {
             /* HLS jobs keep their segment counts in the first segment slot (delta.h). */
             jo_key(out, L"segments");
@@ -404,9 +408,16 @@ static int add_stream(const wchar_t *url, int kind, const wchar_t *directory, in
         int *job, wchar_t *error, size_t error_count) {
     wchar_t tool[DD_PATH_LEN];
     *job = 0;
+    /* An MP3 is made by yt-dlp with ffmpeg, from a stream playlist too (dd_add_stream makes it a page-video job). */
+    int mp3 = options && options->format == DD_FORMAT_MP3;
+    if (mp3) kind = DD_KIND_MEDIA;
     if (kind == DD_KIND_MEDIA && !ytdlp_find(YT_TOOL_YTDLP, tool, DD_PATH_LEN)) {
         copy(error, error_count, NEEDS_YTDLP);
         return DD_REQUEST_NEEDS_TOOL;
+    }
+    if (mp3 && !ytdlp_find(YT_TOOL_FFMPEG, tool, DD_PATH_LEN)) {
+        copy(error, error_count, NEEDS_FFMPEG_MP3);
+        return DD_REQUEST_NEEDS_FFMPEG;
     }
     *job = dd_add_stream(url, kind, directory, start, options, error, error_count);
     return *job > 0 ? DD_REQUEST_ADDED : DD_REQUEST_REFUSED;
@@ -466,6 +477,9 @@ static int command_add_stream(const JsonValue *request, JsonOut *out, wchar_t *e
     copy(title, 301, json_text(request, L"title", L""));
     if (title[0]) options.title = title;
     if (kind == DD_KIND_MEDIA && is_web_link(url)) options.page = url;
+    /* What the video is saved as: "best" (default), "2160p" ... "360p" or "mp3". */
+    options.format = request_format_parse(json_text(request, L"format", L"best"));
+    if (options.format < 0) { copy(error, DD_ERROR_LEN, L"Choose one of the offered formats."); return 0; }
     int job;
     if (add_stream(url, kind, json_text(request, L"dir", L""), json_flag(request, L"start", 1), &options, &job, error, DD_ERROR_LEN) != DD_REQUEST_ADDED) return 0;
     jo_kint(out, L"job", job);

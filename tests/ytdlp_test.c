@@ -187,6 +187,8 @@ static void test_quoting(void) {
 static const wchar_t *const TEMPLATE =
     L"download:[delta] %(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s";
 
+static const wchar_t *const STEP = L"post_process:[delta-step] %(requested_formats&merge|single)s";
+
 static int same_list(const YtArgv *argv, const wchar_t *const *expected, int count) {
     if (argv->count != count) {
         fprintf(stderr, "  argument count %d, expected %d\n", argv->count, count);
@@ -205,20 +207,60 @@ static void test_arguments(void) {
         L"--continue", L"--no-mtime", L"--windows-filenames", L"--trim-filenames", L"160", L"-f", L"bv*+ba/b", L"-S", L"res,fps,ext:mp4:m4a",
         L"--merge-output-format", L"mp4/mkv", L"--ffmpeg-location", L"C:\\ffmpeg\\bin", L"-P", L"D:\\Videos", L"-P", L"temp:C:\\State\\parts\\job-7",
         L"-o", L"%(title).150B [%(id)s].%(ext)s", L"--progress-template", TEMPLATE, L"--print", L"before_dl:[delta-title] %(title)s",
-        L"--print", L"after_move:[delta-file] %(filepath)s", L"--referer", L"https://page.example/watch", L"--user-agent",
+        L"--print", STEP, L"--print", L"after_move:[delta-file] %(filepath)s", L"--referer", L"https://page.example/watch", L"--user-agent",
         L"Mozilla/5.0 (Windows NT 10.0; Win64; x64)", L"--cookies", L"C:\\State\\parts\\job-7\\cookies.txt", L"--", L"-https://weird.example/",
     };
     YtArgs args = { L"-https://weird.example/", L"D:\\Videos", L"C:\\State\\parts\\job-7", L"C:\\ffmpeg\\bin\\ffmpeg.exe",
-        L"https://page.example/watch", L"Mozilla/5.0 (Windows NT 10.0; Win64; x64)", L"C:\\State\\parts\\job-7\\cookies.txt", NULL };
+        L"https://page.example/watch", L"Mozilla/5.0 (Windows NT 10.0; Win64; x64)", L"C:\\State\\parts\\job-7\\cookies.txt", NULL, 0, 0 };
     CHECK(ytdlp_arguments(&args, &argv) && same_list(&argv, full, (int)(sizeof(full) / sizeof(full[0]))), "arguments with ffmpeg and every option");
     const wchar_t *const plain[] = {
         L"--ignore-config", L"--no-playlist", L"--newline", L"--no-colors", L"--encoding", L"utf-8", L"--progress", L"--no-simulate",
         L"--continue", L"--no-mtime", L"--windows-filenames", L"--trim-filenames", L"160", L"-f", L"b", L"-S", L"res,fps,ext:mp4:m4a",
         L"-P", L"D:\\Videos", L"-P", L"temp:C:\\State\\parts\\job-7", L"-o", L"%(title).150B [%(id)s].%(ext)s", L"--progress-template", TEMPLATE,
-        L"--print", L"before_dl:[delta-title] %(title)s", L"--print", L"after_move:[delta-file] %(filepath)s", L"--", L"https://video.example/v/1",
+        L"--print", L"before_dl:[delta-title] %(title)s", L"--print", STEP, L"--print", L"after_move:[delta-file] %(filepath)s", L"--", L"https://video.example/v/1",
     };
-    YtArgs bare = { L"https://video.example/v/1", L"D:\\Videos", L"C:\\State\\parts\\job-7", NULL, L"", NULL, NULL, NULL };
+    YtArgs bare = { L"https://video.example/v/1", L"D:\\Videos", L"C:\\State\\parts\\job-7", NULL, L"", NULL, NULL, NULL, 0, 0 };
     CHECK(ytdlp_arguments(&bare, &argv) && same_list(&argv, plain, (int)(sizeof(plain) / sizeof(plain[0]))), "arguments without ffmpeg: -f b, no merge options");
+
+    /* formats (2.2): a height limit only changes the sort; MP3 swaps the format choice for audio extraction */
+    const wchar_t *const tall[] = {
+        L"--ignore-config", L"--no-playlist", L"--newline", L"--no-colors", L"--encoding", L"utf-8", L"--progress", L"--no-simulate",
+        L"--continue", L"--no-mtime", L"--windows-filenames", L"--trim-filenames", L"160", L"-f", L"bv*+ba/b", L"-S", L"res:720,fps,ext:mp4:m4a",
+        L"--merge-output-format", L"mp4/mkv", L"--ffmpeg-location", L"C:\\ffmpeg\\bin", L"-P", L"D:\\Videos", L"-P", L"temp:C:\\State\\parts\\job-7",
+        L"-o", L"%(title).150B [%(id)s].%(ext)s", L"--progress-template", TEMPLATE, L"--print", L"before_dl:[delta-title] %(title)s",
+        L"--print", STEP, L"--print", L"after_move:[delta-file] %(filepath)s", L"--", L"https://video.example/v/1",
+    };
+    YtArgs capped = bare;
+    capped.ffmpeg_path = L"C:\\ffmpeg\\bin\\ffmpeg.exe";
+    capped.max_height = 720;
+    CHECK(ytdlp_arguments(&capped, &argv) && same_list(&argv, tall, (int)(sizeof(tall) / sizeof(tall[0]))), "arguments: 720p limit sorts by res:720");
+    capped.ffmpeg_path = NULL;
+    capped.max_height = 2160;
+    CHECK(ytdlp_arguments(&capped, &argv) && argv.count == (int)(sizeof(plain) / sizeof(plain[0])) && !wcscmp(argv.argv[14], L"b")
+        && !wcscmp(argv.argv[16], L"res:2160,fps,ext:mp4:m4a"), "arguments: height limit without ffmpeg keeps -f b");
+    const wchar_t *const mp3[] = {
+        L"--ignore-config", L"--no-playlist", L"--newline", L"--no-colors", L"--encoding", L"utf-8", L"--progress", L"--no-simulate",
+        L"--continue", L"--no-mtime", L"--windows-filenames", L"--trim-filenames", L"160", L"-f", L"ba/b", L"-x", L"--audio-format", L"mp3",
+        L"--audio-quality", L"0", L"--embed-metadata", L"--embed-thumbnail", L"--convert-thumbnails", L"jpg", L"--ffmpeg-location", L"C:\\ffmpeg\\bin",
+        L"-P", L"D:\\Videos", L"-P", L"temp:C:\\State\\parts\\job-7", L"-o", L"%(title).150B [%(id)s].%(ext)s", L"--progress-template", TEMPLATE,
+        L"--print", L"before_dl:[delta-title] %(title)s", L"--print", STEP, L"--print", L"after_move:[delta-file] %(filepath)s",
+        L"--js-runtimes", L"node:C:\\node\\node.exe", L"--", L"https://video.example/v/1",
+    };
+    YtArgs audio = bare;
+    audio.ffmpeg_path = L"C:\\ffmpeg\\bin\\ffmpeg.exe";
+    audio.js_runtime = L"node:C:\\node\\node.exe";
+    audio.audio_mp3 = 1;
+    audio.max_height = 480;   /* ignored for the sound alone */
+    CHECK(ytdlp_arguments(&audio, &argv) && same_list(&argv, mp3, (int)(sizeof(mp3) / sizeof(mp3[0]))), "arguments: MP3 with tags and cover art");
+    audio.ffmpeg_path = NULL;
+    CHECK(!ytdlp_arguments(&audio, &argv) && argv.count == 0, "arguments: MP3 without ffmpeg refused");
+    audio.ffmpeg_path = L"";
+    CHECK(!ytdlp_arguments(&audio, &argv), "arguments: MP3 with an empty ffmpeg path refused");
+    capped = bare;
+    capped.max_height = -1;
+    CHECK(!ytdlp_arguments(&capped, &argv), "arguments: negative height refused");
+    capped.max_height = 100000;
+    CHECK(!ytdlp_arguments(&capped, &argv), "arguments: absurd height refused");
     YtArgs missing = bare;
     missing.url = L"";
     CHECK(!ytdlp_arguments(&missing, &argv) && argv.count == 0, "arguments: no link refused");
@@ -453,6 +495,17 @@ static void test_parser(void) {
     CHECK(parse(&s, "[Merger] Merging formats into \"C:\\x.mp4\"") == YT_LINE_MERGING && s.merging, "parser: merging");
     CHECK(parse(&s, "[FixupM3u8] Fixing MPEG-TS in MP4 container") == YT_LINE_MERGING, "parser: fixup step");
     CHECK(parse(&s, "[ExtractAudio] Destination: a.m4a") == YT_LINE_MERGING && parse(&s, "[VideoRemuxer] Remuxing") == YT_LINE_MERGING, "parser: other steps");
+    {
+        YtState step;
+        ytdlp_state_init(&step);
+        CHECK(parse(&step, "[delta-step] single\r") == YT_LINE_MERGING && step.merging && !step.joining, "parser: step without merging (MP3, one file)");
+        CHECK(parse(&step, "[delta-step] merge") == YT_LINE_MERGING && step.merging && step.joining, "parser: step merging video and sound");
+        ytdlp_state_init(&step);
+        CHECK(parse(&step, "[Merger] Merging formats into \"C:\\x.mp4\"") == YT_LINE_MERGING && step.joining, "parser: [Merger] joins too");
+        ytdlp_state_init(&step);
+        CHECK(parse(&step, "[ExtractAudio] Destination: a.mp3") == YT_LINE_MERGING && step.merging && !step.joining, "parser: audio extraction is not a join");
+        CHECK(parse(&step, "[delta-step]") == YT_LINE_OTHER, "parser: bare step marker ignored");
+    }
     CHECK(parse(&s, "[delta-file] C:\\Videos\\\xC3\x9Cn [abc].mp4\r") == YT_LINE_FILE && !wcscmp(s.file, L"C:\\Videos\\\u00dcn [abc].mp4"), "parser: file");
     CHECK(parse(&s, "ERROR: [youtube] abc: Video unavailable\r") == YT_LINE_ERROR && !wcscmp(s.error, L"[youtube] abc: Video unavailable"), "parser: error");
     CHECK(parse(&s, "ERROR: second") == YT_LINE_ERROR && !wcscmp(s.error, L"second"), "parser: last error kept");
@@ -514,7 +567,7 @@ static int run_job(const wchar_t *name, Watch *watch, YtOutcome *outcome, const 
     swprintf(download, MAX_PATH, L"%ls\\downloads\\%ls", g_work, name);
     swprintf(temp, MAX_PATH, L"%ls\\state\\parts\\%ls", g_work, name);
     make_dirs(download);
-    YtJob job = { L"https://video.example/watch?v=abc", download, temp, NULL, NULL, cookies, cookie_count, on_update, on_cancel, watch };
+    YtJob job = { L"https://video.example/watch?v=abc", download, temp, NULL, NULL, cookies, cookie_count, on_update, on_cancel, watch, 0, 0 };
     ULONGLONG start = GetTickCount64();
     int result = ytdlp_download(&job, outcome);
     if (elapsed) *elapsed = GetTickCount64() - start;
@@ -615,11 +668,11 @@ static void test_runner(void) {
     swprintf(temp, MAX_PATH, L"%ls\\state\\parts\\job 9\\", g_work);
     make_dirs(download);
     YtJob job = { L"https://ex.example/watch?v=a&list=b\"q\" z", download, temp, L"https://page.example/\u00e9", L"Agent \"quoted\" \\ end\\",
-        SAMPLE_COOKIES, 3, on_update, on_cancel, &watch };
+        SAMPLE_COOKIES, 3, on_update, on_cancel, &watch, 0, 0 };
     memset(&watch, 0, sizeof(watch));
     ytdlp_download(&job, &outcome);
     swprintf(cookies_path, MAX_PATH, L"%lscookies.txt", temp);
-    YtArgs args = { job.url, download, temp, ffmpeg, job.referrer, job.user_agent, cookies_path, NULL };
+    YtArgs args = { job.url, download, temp, ffmpeg, job.referrer, job.user_agent, cookies_path, NULL, 0, 0 };
     YtArgv argv;
     CHECK(ytdlp_arguments(&args, &argv), "args: expected list built");
     swprintf(path, MAX_PATH, L"%lsargs.bin", temp);
@@ -635,6 +688,29 @@ static void test_runner(void) {
         at += wcslen(dump + at) + 1;
     }
     CHECK(same && index == argv.count, "args: the child receives exactly the built arguments");
+    {
+        /* an MP3 job hands yt-dlp the extraction options (ffmpeg from DELTA_FFMPEG) */
+        wchar_t mp3_temp[MAX_PATH], mp3_args[MAX_PATH];
+        swprintf(mp3_temp, MAX_PATH, L"%ls\\state\\parts\\mp3 job\\", g_work);
+        use_script(L"mp3-args", L"args {temp}\\args.bin\nexit 0\n");
+        YtJob audio = { L"https://ex.example/watch?v=m", download, mp3_temp, NULL, NULL, NULL, 0, on_update, on_cancel, &watch, 720, 1 };
+        memset(&watch, 0, sizeof(watch));
+        ytdlp_download(&audio, &outcome);
+        swprintf(mp3_args, MAX_PATH, L"%lsargs.bin", mp3_temp);
+        size_t mp3_size;
+        wchar_t *mp3_dump = (wchar_t *)read_file(mp3_args, &mp3_size);
+        int extract = 0, mp3_format = 0, audio_only = 0, thumbnail = 0, sorted = 0;
+        for (size_t at = 0; mp3_dump && at < mp3_size / sizeof(wchar_t); at += wcslen(mp3_dump + at) + 1) {
+            const wchar_t *arg = mp3_dump + at;
+            extract |= !wcscmp(arg, L"-x");
+            mp3_format |= !wcscmp(arg, L"mp3");
+            audio_only |= !wcscmp(arg, L"ba/b");
+            thumbnail |= !wcscmp(arg, L"--embed-thumbnail");
+            sorted |= !wcscmp(arg, L"-S");
+        }
+        CHECK(mp3_dump && extract && mp3_format && audio_only && thumbnail && !sorted, "args: an MP3 job asks yt-dlp for the sound as an MP3");
+        free(mp3_dump);
+    }
     free(dump);
     swprintf(path, MAX_PATH, L"%lsseen-cookies.txt", temp);
     unsigned char *seen = read_file(path, &size);
@@ -685,6 +761,20 @@ static void test_runner(void) {
         && !wcsstr(outcome.message, L"FFmpeg"), "needs tool: yt-dlp missing");
     SetEnvironmentVariableW(L"DELTA_FFMPEG", L"C:\\nowhere\\ffmpeg.exe");
     CHECK(run_job(L"tool", &watch, &outcome, NULL, 0, NULL) == YT_NEEDS_TOOL && wcsstr(outcome.message, L"Gyan.FFmpeg"), "needs tool: both missing");
+    {
+        /* an MP3 needs ffmpeg as well: refused before yt-dlp starts, with the install command */
+        wchar_t download[MAX_PATH], temp[MAX_PATH];
+        swprintf(download, MAX_PATH, L"%ls\\downloads\\mp3-tool", g_work);
+        swprintf(temp, MAX_PATH, L"%ls\\state\\parts\\mp3-tool", g_work);
+        make_dirs(download);
+        SetEnvironmentVariableW(L"DELTA_YTDLP", g_stub);
+        use_script(L"mp3-tool", L"spawn {temp}\\should-not-run.pid\nexit 0\n");
+        YtJob audio = { L"https://video.example/watch?v=abc", download, temp, NULL, NULL, NULL, 0, on_update, on_cancel, &watch, 0, 1 };
+        memset(&watch, 0, sizeof(watch));
+        CHECK(ytdlp_download(&audio, &outcome) == YT_NEEDS_TOOL && !wcscmp(outcome.message, YT_MP3_NEEDS_FFMPEG), "needs tool: MP3 without ffmpeg");
+        swprintf(download, MAX_PATH, L"%ls\\should-not-run.pid", temp);
+        CHECK(!file_exists(download), "needs tool: yt-dlp not started for an MP3 without ffmpeg");
+    }
     SetEnvironmentVariableW(L"DELTA_STUB_SCRIPT", NULL);
 }
 
@@ -702,7 +792,7 @@ static void test_js_runtime(void) {
 
     YtArgv argv;
     YtArgs args = { L"https://www.youtube.com/watch?v=x", L"D:\\Videos", L"C:\\State\\parts\\job-7", NULL, NULL, NULL, L"C:\\cookies.txt",
-        L"node:C:\\Program Files\\nodejs\\node.exe" };
+        L"node:C:\\Program Files\\nodejs\\node.exe", 0, 0 };
     int ok = ytdlp_arguments(&args, &argv);
     int at = -1;
     for (int i = 0; ok && i + 1 < argv.count; ++i) if (!wcscmp(argv.argv[i], L"--js-runtimes")) at = i;

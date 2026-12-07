@@ -14,7 +14,7 @@
 #include <bcrypt.h>
 #include <stddef.h>
 
-#define DD_USER_AGENT L"DeltaDownloader/2.1"
+#define DD_USER_AGENT L"DeltaDownloader/2.2"
 #define DD_MAX_REDIRECTS 10
 #define DD_REQUEST_FILE_MAX (4u * 1024u * 1024u)   /* a saved browser-options file larger than this is ignored */
 #define DD_STATE_VERSION 5
@@ -45,6 +45,7 @@ typedef struct {
     wchar_t *referrer, *user_agent, *title, *page;
     JobCookie *cookies;
     int cookie_count, rename_if_exists;
+    int format;                      /* DD_FORMAT_* a stream or page video is saved as (2.2) */
 } JobRequest;
 struct InternalJob {
     DDJob pub;
@@ -1370,7 +1371,8 @@ static int options_valid(const DDAddOptions *options) {
         || (options->user_agent && !request_user_agent_ok(options->user_agent))
         || (options->filename && (!options->filename[0] || wcslen(options->filename) > 255))
         || (options->title && wcslen(options->title) > 300)
-        || options->cookie_count < 0 || options->cookie_count > DD_REQUEST_MAX_COOKIES || (options->cookie_count && !options->cookies)) return 0;
+        || options->cookie_count < 0 || options->cookie_count > DD_REQUEST_MAX_COOKIES || (options->cookie_count && !options->cookies)
+        || options->format < DD_FORMAT_BEST || options->format >= DD_FORMAT_COUNT) return 0;
     for (int i = 0; i < options->cookie_count; ++i) if (!request_cookie_ok(&options->cookies[i])) return 0;
     return 1;
 }
@@ -1379,11 +1381,12 @@ static int options_valid(const DDAddOptions *options) {
 static JobRequest *copy_request(const DDAddOptions *options, int *failed) {
     *failed = 0;
     if (!options || !(options->referrer || options->user_agent || options->title || options->page
-        || options->cookie_count > 0 || options->rename_if_exists)) return NULL;
+        || options->cookie_count > 0 || options->rename_if_exists || options->format)) return NULL;
     JobRequest *request = calloc(1, sizeof(*request));
     int ok = request != NULL;
     if (ok) {
         request->rename_if_exists = !!options->rename_if_exists;
+        request->format = options->format > DD_FORMAT_BEST && options->format < DD_FORMAT_COUNT ? options->format : DD_FORMAT_BEST;
         ok = copy_optional(&request->referrer, options->referrer) && copy_optional(&request->user_agent, options->user_agent)
             && copy_optional(&request->title, options->title) && copy_optional(&request->page, options->page);
     }
@@ -1425,6 +1428,7 @@ static int write_request_file(const JobRequest *request, wchar_t *pending) {
     if (request->user_agent) jo_kstring(&out, L"userAgent", request->user_agent);
     if (request->title) jo_kstring(&out, L"title", request->title);
     if (request->page) jo_kstring(&out, L"page", request->page);
+    if (request->format > DD_FORMAT_BEST) jo_kstring(&out, L"format", request_format_name(request->format));
     jo_kbool(&out, L"renameIfExists", request->rename_if_exists);
     jo_key(&out, L"cookies");
     jo_begin_array(&out);
@@ -1502,6 +1506,10 @@ static JobRequest *read_request_file(uint32_t id) {
         options.page = json_text(root, L"page", NULL);
         if (options.page && !request_web_url(options.page)) options.page = NULL;
         options.rename_if_exists = json_flag(root, L"renameIfExists", 0);
+        /* A format this version does not know (a file from a newer Delta) falls back to the best picture. */
+        const wchar_t *format = json_text(root, L"format", NULL);
+        options.format = format ? request_format_parse(format) : DD_FORMAT_BEST;
+        if (options.format < DD_FORMAT_BEST) options.format = DD_FORMAT_BEST;
         const JsonValue *cookies = json_member(root, L"cookies");
         DDCookie *list = cookies && cookies->type == JSON_ARRAY && cookies->count ? calloc((size_t)cookies->count, sizeof(DDCookie)) : NULL;
         for (const JsonValue *item = list ? cookies->child : NULL; item && options.cookie_count < DD_REQUEST_MAX_COOKIES; item = item->next) {
@@ -1615,7 +1623,8 @@ static void sanitize_settings(DDSettings *settings) {
     if (settings->seed_ratio_percent < 0) settings->seed_ratio_percent = -1;
     if (settings->seed_ratio_percent > 10000) settings->seed_ratio_percent = 10000;
     settings->theme[DD_THEME_LEN - 1] = 0;
-    if (wcscmp(settings->theme, L"midnight") && wcscmp(settings->theme, L"caramella")) copy_text(settings->theme, DD_THEME_LEN, L"midnight");
+    if (wcscmp(settings->theme, L"midnight") && wcscmp(settings->theme, L"caramella") && wcscmp(settings->theme, L"grid") && wcscmp(settings->theme, L"ocean"))
+        copy_text(settings->theme, DD_THEME_LEN, L"midnight");
     if (settings->max_parallel < 1) settings->max_parallel = 1;
     if (settings->max_parallel > 16) settings->max_parallel = 16;
     if (settings->connections < 1) settings->connections = 1;

@@ -1,3 +1,21 @@
+# Delta Downloader 2.2.0 (7 December 2026)
+
+Formats for video and two animated themes. Same requirements as 2.1.0; MP3 needs ffmpeg (`winget install Gyan.FFmpeg`). Comes with browser extension 1.4.0.
+
+Themes: Grid (white construction grid; the file type is built from cells that fill with the bytes, one front per connection, with pulses, a scrolling speed strip and a column per other download) and Ocean Drive (a deco hotel front at dusk; the file name lights as a neon sign, one car per active download, searchlights and reflections following the total speed, and a short burst when a download finishes). Every motion follows the real numbers; reduced motion draws still scenes. The theme button cycles Midnight, Caramella, Grid and Ocean Drive, and the window frame takes the theme's colours.
+
+Video button: the button over videos now has an arrow that opens the choice of MP3 or a picture size; it shares the setting with the toolbar window.
+
+Extension: the toolbar window has a "Video / MP3 audio" switch and a quality list (Best quality, 2160p, 1440p, 1080p, 720p, 480p, 360p) above the page's videos. The choice is remembered, shown on each listed video, and used by the toolbar window, the right-click menu and the button over videos, which names the choice ("Download MP3", "Download 720p").
+
+Resolution: a cap takes the largest picture no taller than the choice, or the smallest one when every picture is taller. It works for video pages through yt-dlp and for HLS playlists Delta saves itself.
+
+MP3: yt-dlp takes the best sound and ffmpeg turns it into an MP3 with the title, artist and the thumbnail as cover art, from video pages, stream playlists and direct video files. Without ffmpeg Delta refuses the request with the install command, and an MP3 job whose ffmpeg went missing fails with it.
+
+Delta window: the Add dialog has a "Save as" list for video pages and stream playlists; details show the format; the last step of a page video shows as Merging, Converting or Finishing (yt-dlp is now asked to report it, because its own messages are silenced while Delta reads its progress). The format is kept with the download (`requests\job-<id>.json`), so a restart or a resume keeps it.
+
+Tested: every 2.1 windowless suite plus the native-messaging validator, browser requests, HLS and yt-dlp units and streams through the engine, again on 7 December with the themes in. The window-opening suites passed on the 6 December build (formats only); on the final build only the extension's video-button checks were repeated in a separate Chrome (22 of 22). The two new themes were captured in 37 interface states each and checked in a browser preview. One real YouTube video was saved as MP3 with its cover art and tags.
+
 # Delta Downloader 2.1.0 (6 December 2026)
 
 Browser grabbers. Same requirements as 2.0.0. Optional, for video pages: yt-dlp and ffmpeg (`winget install yt-dlp.yt-dlp`, `winget install Gyan.FFmpeg`), and Deno or Node.js for signed-in YouTube downloads. Comes with browser extension 1.2.0.

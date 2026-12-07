@@ -25,6 +25,8 @@ FORM: stage plus ledger, inherited from the owner's approved Nocturne and Pop Co
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/midnight.css">
 <link rel="stylesheet" href="css/caramella.css">
+<link rel="stylesheet" href="css/grid.css">
+<link rel="stylesheet" href="css/ocean.css">
 </head>
 <body>
 
@@ -91,6 +93,8 @@ FORM: stage plus ledger, inherited from the owner's approved Nocturne and Pop Co
   <section class="stage" id="stage" aria-label="Selected download">
     <div class="stage-art" aria-hidden="true">
       <canvas class="scene" id="scene"></canvas>
+      <canvas class="scene-grid" id="scene-grid"></canvas>
+      <canvas class="scene-ocean" id="scene-ocean"></canvas>
       <div class="concert">
         <div class="concert-beams"><i></i><i></i><i></i><i></i></div>
         <img class="concert-sign" src="assets/wordmark.webp" alt="" draggable="false">
@@ -184,6 +188,23 @@ FORM: stage plus ledger, inherited from the owner's approved Nocturne and Pop Co
           <label><input type="radio" name="add-kind" value="media"><span><b>Video page (yt-dlp)</b><i>Save the video shown on that page</i></span></label>
         </div>
         <span class="hint" id="add-kind-hint" hidden>Delta saves the playlist's segments by itself and joins them into one file.</span>
+      </div>
+      <div class="field" id="add-format-field" hidden>
+        <label for="add-format">Save as</label>
+        <label class="select">
+          <select id="add-format" aria-describedby="add-format-hint">
+            <option value="best">Video, best quality</option>
+            <option value="2160p">Video, up to 2160p (4K)</option>
+            <option value="1440p">Video, up to 1440p (2K)</option>
+            <option value="1080p">Video, up to 1080p (Full HD)</option>
+            <option value="720p">Video, up to 720p (HD)</option>
+            <option value="480p">Video, up to 480p</option>
+            <option value="360p">Video, up to 360p</option>
+            <option value="mp3">MP3 audio, sound only</option>
+          </select>
+          <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+        </label>
+        <span class="hint" id="add-format-hint">The best picture and sound on offer.</span>
       </div>
       <div class="field">
         <label for="add-dir">Save to</label>
@@ -285,12 +306,14 @@ FORM: stage plus ledger, inherited from the owner's approved Nocturne and Pop Co
             <div class="choice themes" role="radiogroup" aria-label="Theme">
               <label><input type="radio" name="set-theme" value="midnight"><span><em class="swatch swatch-midnight" aria-hidden="true"></em><b>Midnight</b><i>Navy, calm, kinetic</i></span></label>
               <label><input type="radio" name="set-theme" value="caramella"><span><em class="swatch swatch-caramella" aria-hidden="true"></em><b>Caramella</b><i>Pink pop concert</i></span></label>
+              <label><input type="radio" name="set-theme" value="grid"><span><em class="swatch swatch-grid" aria-hidden="true"></em><b>Grid</b><i>Built cell by cell</i></span></label>
+              <label><input type="radio" name="set-theme" value="ocean"><span><em class="swatch swatch-ocean" aria-hidden="true"></em><b>Ocean Drive</b><i>Neon deco at dusk</i></span></label>
             </div>
           </div>
           <div class="field">
             <span class="label">Motion</span>
             <div class="choice" role="radiogroup" aria-label="Motion">
-              <label><input type="radio" name="set-motion" value="full"><span><b>Full</b><i>Live scene and dancers</i></span></label>
+              <label><input type="radio" name="set-motion" value="full"><span><b>Full</b><i>Live animated scene</i></span></label>
               <label><input type="radio" name="set-motion" value="reduced"><span><b>Reduced</b><i>Still scene, quiet updates</i></span></label>
             </div>
           </div>

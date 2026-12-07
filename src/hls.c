@@ -793,6 +793,9 @@ static int better_variant(const HlsVariant *a, const HlsVariant *b) {
     return (uint64_t)a->width * (uint64_t)a->height > (uint64_t)b->width * (uint64_t)b->height;
 }
 int hls_choose_variant(const HlsPlaylist *master, int *index) {
+    return hls_choose_variant_within(master, 0, index);
+}
+int hls_choose_variant_within(const HlsPlaylist *master, int max_height, int *index) {
     if (index) *index = -1;
     if (!master || master->type != HLS_PLAYLIST_MASTER || master->variant_count <= 0) return HLS_ERR_INVALID;
     int best = -1, all_audio = 1;
@@ -806,6 +809,22 @@ int hls_choose_variant(const HlsPlaylist *master, int *index) {
         if (!all_audio) break;
     }
     if (best < 0) return HLS_ERR_SEPARATE_AUDIO;
+    if (max_height > 0 && !master->variants[best].audio_only) {
+        /* Among the same candidates (muxed, with a picture): the best that fits, else the smallest picture. */
+        int fit = -1, smallest = -1;
+        for (int i = 0; i < master->variant_count; ++i) {
+            const HlsVariant *variant = &master->variants[i];
+            if (variant->audio_only || !variant_muxed(master, variant) || variant->height <= 0) continue;
+            if (variant->height <= max_height) {
+                if (fit < 0 || better_variant(variant, &master->variants[fit])) fit = i;
+            } else if (smallest < 0 || variant->height < master->variants[smallest].height
+                || (variant->height == master->variants[smallest].height && variant->bandwidth > master->variants[smallest].bandwidth)) {
+                smallest = i;
+            }
+        }
+        if (fit >= 0) best = fit;
+        else if (smallest >= 0) best = smallest;
+    }
     if (index) *index = best;
     return HLS_OK;
 }
@@ -1606,7 +1625,7 @@ int hls_prepare(const wchar_t *url, const HlsRunOptions *options, HlsPlaylist *m
     else {
         int index;
         wchar_t variant[HLS_URL_LEN];
-        code = hls_choose_variant(&first, &index);
+        code = hls_choose_variant_within(&first, options->max_height, &index);
         if (!code && !hls_variant_url(&first, index, variant, HLS_URL_LEN)) code = HLS_ERR_INVALID;
         if (code) {
             hls_free(&first);

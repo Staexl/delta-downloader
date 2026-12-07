@@ -21,18 +21,57 @@
 
   // ---- the pill over videos (closed shadow root: page styles and scripts cannot reach it, and it cannot leak into the page)
   const MIN_WIDTH = 240, MIN_HEIGHT = 135, HIDE_DELAY_MS = 600, RESULT_MS = 2500;
-  let host = null, button = null, label = null, video = null, hideTimer = 0, resultTimer = 0, pointer = null, framePending = false;
+  let host = null, pill = null, button = null, more = null, menu = null, label = null, video = null, hideTimer = 0, resultTimer = 0, pointer = null, framePending = false;
+  // The pill says what it saves and lets you change it: the same choice as the popup (a picture size, or MP3 for the sound alone).
+  const QUALITIES = ['best', '2160p', '1440p', '1080p', '720p', '480p', '360p'];
+  const CHOICES = [['mp3', 'MP3 audio', 'sound only'], ['best', 'Best quality', ''], ['2160p', '2160p', '4K'], ['1440p', '1440p', '2K'], ['1080p', '1080p', 'Full HD'],
+    ['720p', '720p', 'HD'], ['480p', '480p', ''], ['360p', '360p', '']];
+  let mp3 = false, quality = 'best';
+  const picked = () => mp3 ? 'mp3' : quality;
+  const idleLabel = () => mp3 ? 'Download MP3' : quality === 'best' ? 'Download' : 'Download ' + quality;
+  const idleName = () => mp3 ? 'Save the sound of this video as MP3 with Delta' : quality === 'best' ? 'Download this video with Delta' : 'Download this video with Delta, up to ' + quality;
+  function applyChoice(values) {
+    mp3 = values.videoMode === 'mp3';
+    quality = QUALITIES.includes(values.videoQuality) ? values.videoQuality : 'best';
+    if (label && /^Download/.test(label.textContent)) label.textContent = idleLabel();
+    if (button) button.setAttribute('aria-label', idleName());
+    if (menu) for (const item of menu.children) { const on = item.dataset.value === picked(); item.setAttribute('aria-checked', String(on)); item.classList.toggle('on', on); }
+  }
+  try {
+    chrome.storage.local.get(['videoMode', 'videoQuality']).then(applyChoice, () => {});
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || !(changes.videoMode || changes.videoQuality)) return;
+      applyChoice({videoMode: changes.videoMode ? changes.videoMode.newValue : mp3 ? 'mp3' : 'video', videoQuality: changes.videoQuality ? changes.videoQuality.newValue : quality});
+    });
+  } catch { /* the extension was reloaded; this page needs a refresh */ }
+  function choose(value) {
+    const values = value === 'mp3' ? {videoMode: 'mp3', videoQuality: quality} : {videoMode: 'video', videoQuality: value};
+    applyChoice(values);
+    try { chrome.storage.local.set(values).catch(() => {}); } catch { /* reloaded */ }
+  }
 
   const STYLE = `
     :host { all: initial; }
-    button { all: initial; box-sizing: border-box; position: fixed; z-index: 2147483647; display: none; align-items: center; gap: 7px;
-      padding: 7px 14px 7px 9px; border-radius: 999px; background: #bcd8ff; color: #06203f; border: 1px solid rgba(255,255,255,.55);
-      font: 600 13px/1 'Segoe UI', system-ui, sans-serif; letter-spacing: .01em; cursor: pointer; pointer-events: auto;
+    .pill { position: fixed; z-index: 2147483647; display: none; align-items: stretch; border-radius: 999px; background: #bcd8ff; color: #06203f;
+      border: 1px solid rgba(255,255,255,.55); font: 600 13px/1 'Segoe UI', system-ui, sans-serif; letter-spacing: .01em; pointer-events: auto;
       box-shadow: 0 2px 12px rgba(0,0,0,.5); }
-    button.on { display: flex; }
+    .pill.on { display: flex; }
+    button { all: initial; box-sizing: border-box; display: flex; align-items: center; gap: 7px; cursor: pointer; color: inherit; font: inherit; letter-spacing: inherit; }
+    .go { padding: 7px 8px 7px 9px; border-radius: 999px 0 0 999px; }
+    .more { padding: 7px 10px 7px 8px; border-radius: 0 999px 999px 0; box-shadow: inset 1px 0 0 rgba(6,32,63,.25); font-size: 10px; }
     button:hover { background: #d3e5ff; }
-    button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 4px #06203f, 0 2px 12px rgba(0,0,0,.5); }
+    button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 4px #06203f; }
     .mark { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 6px; background: #06203f; color: #bcd8ff; font-size: 13px; }
+    .menu { position: absolute; right: 0; top: calc(100% + 6px); display: none; min-width: 184px; padding: 5px; border-radius: 14px; background: #06203f; color: #e4eefc;
+      border: 1px solid rgba(188,216,255,.35); box-shadow: 0 6px 24px rgba(0,0,0,.55); }
+    .menu.open { display: block; }
+    .menu button { width: 100%; padding: 8px 10px; border-radius: 9px; gap: 8px; font-weight: 500; }
+    .menu button i { font-style: normal; margin-left: auto; opacity: .7; font-size: 11px; }
+    .menu button::before { content: ''; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid #8fb3e6; box-sizing: border-box; }
+    .menu button.on::before { background: #bcd8ff; border-color: #bcd8ff; }
+    .menu button.on { font-weight: 700; }
+    .menu button:hover, .menu button:focus-visible { background: #12335c; outline: none; }
+    .menu hr { all: initial; display: block; height: 1px; margin: 4px 6px; background: rgba(188,216,255,.22); }
   `;
 
   function ensureOverlay() {
@@ -42,21 +81,81 @@
     const root = host.attachShadow({mode: 'closed'});
     const style = document.createElement('style');
     style.textContent = STYLE;
+    pill = document.createElement('div');
+    pill.className = 'pill';
     button = document.createElement('button');
     button.type = 'button';
-    button.setAttribute('aria-label', 'Download this video with Delta');
+    button.className = 'go';
+    button.setAttribute('aria-label', idleName());
     const mark = document.createElement('span');
     mark.className = 'mark';
     mark.textContent = 'Δ';
     label = document.createElement('span');
-    label.textContent = 'Download';
+    label.textContent = idleLabel();
     button.append(mark, label);
-    root.append(style, button);
+    more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'more';
+    more.textContent = '▾';
+    more.setAttribute('aria-label', 'Choose MP3 or a video size');
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-expanded', 'false');
+    menu = document.createElement('div');
+    menu.className = 'menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Save as');
+    for (const [value, name, note] of CHOICES) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.dataset.value = value;
+      item.setAttribute('role', 'menuitemradio');
+      item.append(document.createTextNode(name));
+      if (note) { const small = document.createElement('i'); small.textContent = note; item.append(small); }
+      menu.append(item);
+      if (value === 'mp3') menu.append(document.createElement('hr'));
+    }
+    applyChoice({videoMode: mp3 ? 'mp3' : 'video', videoQuality: quality});
+    pill.append(button, more, menu);
+    root.append(style, pill);
     button.addEventListener('click', onPillClick);
-    button.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
-    button.addEventListener('mouseenter', () => clearTimeout(hideTimer));
+    more.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); menu.classList.contains('open') ? closeMenu(true) : openMenu(); });
+    more.addEventListener('keydown', event => { if (event.key === 'ArrowDown') { event.preventDefault(); openMenu(); } });
+    menu.addEventListener('click', event => {
+      const item = event.target.closest && event.target.closest('button');
+      if (!item) return;
+      event.preventDefault();
+      event.stopPropagation();
+      choose(item.dataset.value);
+      closeMenu(true);
+    });
+    menu.addEventListener('keydown', event => {
+      const items = [...menu.querySelectorAll('button')], at = items.indexOf(root.activeElement);
+      if (event.key === 'ArrowDown') { event.preventDefault(); items[(at + 1) % items.length].focus(); }
+      else if (event.key === 'ArrowUp') { event.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
+      else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(true); }
+    });
+    pill.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
+    pill.addEventListener('mouseenter', () => clearTimeout(hideTimer));
     (document.documentElement || document).appendChild(host);
   }
+
+  function openMenu() {
+    if (!menu) return;
+    menu.classList.add('open');
+    more.setAttribute('aria-expanded', 'true');
+    const box = pill.getBoundingClientRect();
+    menu.style.top = box.bottom + 190 > innerHeight && box.top > 200 ? 'auto' : '';
+    menu.style.bottom = menu.style.top === 'auto' ? 'calc(100% + 6px)' : '';
+    (menu.querySelector('.on') || menu.querySelector('button')).focus();
+  }
+
+  function closeMenu(refocus) {
+    if (!menu || !menu.classList.contains('open')) return;
+    menu.classList.remove('open');
+    more.setAttribute('aria-expanded', 'false');
+    if (refocus) more.focus();
+  }
+  addEventListener('click', event => { if (menu && menu.classList.contains('open') && event.target !== host) closeMenu(false); }, true);
 
   function eligible(candidate) {
     if (!candidate || !candidate.isConnected || document.fullscreenElement) return false;
@@ -65,13 +164,13 @@
   }
 
   function place() {
-    if (!video || !button) return;
+    if (!video || !pill) return;
     const box = video.getBoundingClientRect();
-    const width = button.offsetWidth || 110;
+    const width = pill.offsetWidth || 140;
     const left = Math.min(Math.max(box.right - width - 12, 4), innerWidth - width - 4);
     const top = Math.min(Math.max(box.top + 12, 4), innerHeight - 40);
-    button.style.left = left + 'px';
-    button.style.top = top + 'px';
+    pill.style.left = left + 'px';
+    pill.style.top = top + 'px';
   }
 
   function show(target) {
@@ -79,14 +178,15 @@
     ensureOverlay();
     clearTimeout(hideTimer);
     video = target;
-    button.classList.add('on');
+    pill.classList.add('on');
     place();
   }
 
   function hide() {
     clearTimeout(hideTimer);
     video = null;
-    if (button) button.classList.remove('on');
+    closeMenu(false);
+    if (pill) pill.classList.remove('on');
   }
 
   function videoUnder(event) {
@@ -106,14 +206,14 @@
       if (host && pointer.target === host) return;   // over the pill itself
       const found = videoUnder(pointer);
       if (found && eligible(found)) show(found);
-      else if (video) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!host.matches(':hover')) hide(); }, HIDE_DELAY_MS); }
+      else if (video) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!host.matches(':hover') && !(menu && menu.classList.contains('open'))) hide(); }, HIDE_DELAY_MS); }
     });
   }, {capture: true, passive: true});
 
   // Keyboard: a focused video shows the pill, and Tab moves into it.
   addEventListener('focusin', event => { if (event.target instanceof HTMLVideoElement && eligible(event.target)) show(event.target); }, true);
   addEventListener('keydown', event => {
-    if (event.key === 'Tab' && !event.shiftKey && video && event.target === video && button.classList.contains('on')) {
+    if (event.key === 'Tab' && !event.shiftKey && video && event.target === video && pill && pill.classList.contains('on')) {
       event.preventDefault();
       button.focus();
     }
@@ -130,6 +230,6 @@
     const result = await send({action: 'overlay', src: video.currentSrc || video.src || ''});
     label.textContent = result && result.ok ? 'Sent' : 'Not sent';
     clearTimeout(resultTimer);
-    resultTimer = setTimeout(() => { if (label) label.textContent = 'Download'; }, RESULT_MS);
+    resultTimer = setTimeout(() => { if (label) label.textContent = idleLabel(); }, RESULT_MS);
   }
 })();

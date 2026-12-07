@@ -84,14 +84,20 @@ const states = [
   { name: 'compact-streams', w: 960, h: 640, hash: 'only=streams', run: '__delta.select(11);' },
   { name: 'compact-streams-details', w: 960, h: 640, hash: 'only=streams', run: '__delta.select(13); __delta.inspectorTab("overview");' },
   { name: 'streams-menu', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(12); __delta.openMenu(640, 360, [12]);' },
+  // 2.2 formats: an MP3 being converted, a capped playlist and the Add dialog's "Save as".
+  { name: 'streams-mp3', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(19);' },
+  { name: 'details-mp3', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(19); __delta.inspectorTab("overview");' },
+  { name: 'details-hls-capped', w: 1280, h: 800, hash: 'only=streams', run: '__delta.select(11); __delta.inspectorTab("overview");' },
   { name: 'settings-tools-found', w: 1280, h: 800, run: STILL + '__delta.openSettings("Browser and video");' },
   { name: 'settings-tools-ytdlp-missing', w: 1280, h: 800, hash: 'tools=ytdlp', run: STILL + '__delta.openSettings("Browser and video");' },
   { name: 'settings-tools-none', w: 1280, h: 800, hash: 'tools=none', run: STILL + '__delta.openSettings("Browser and video");' },
   { name: 'add-dialog-video', w: 1280, h: 800, run: STILL + '__delta.openAdd({text:"https://www.youtube.com/watch?v=a8f3k29Lm0Q"}); document.querySelector("[name=add-kind][value=media]").click();' },
   { name: 'add-dialog-playlist', w: 1280, h: 800, run: STILL + '__delta.openAdd({text:"https://stream.example.com/vod/keynote-2026/master.m3u8?token=abc"});' },
+  { name: 'add-dialog-mp3', w: 1280, h: 800, run: STILL + '__delta.openAdd({text:"https://www.youtube.com/watch?v=a8f3k29Lm0Q"}); document.querySelector("[name=add-kind][value=media]").click(); const f = document.querySelector("#add-format"); f.value = "mp3"; f.dispatchEvent(new Event("change"));' },
+  { name: 'add-dialog-mp3-no-ffmpeg', w: 1280, h: 800, hash: 'tools=ffmpeg', run: STILL + '__delta.openAdd({text:"https://www.youtube.com/watch?v=a8f3k29Lm0Q"}); document.querySelector("[name=add-kind][value=media]").click(); const f = document.querySelector("#add-format"); f.value = "mp3"; f.dispatchEvent(new Event("change")); document.querySelector("#add-start").click(); await new Promise(r=>setTimeout(r,400));' },
   { name: 'add-dialog-needs-tool', w: 1280, h: 800, hash: 'tools=none', run: STILL + '__delta.openAdd({text:"https://www.youtube.com/watch?v=a8f3k29Lm0Q"}); document.querySelector("[name=add-kind][value=media]").click(); document.querySelector("#add-start").click(); await new Promise(r=>setTimeout(r,400));' },
 ];
-const themes = ['midnight', 'caramella'];
+const themes = ['midnight', 'caramella', 'grid', 'ocean'];
 const index = [];
 
 for (const theme of themes) for (const st of states) {

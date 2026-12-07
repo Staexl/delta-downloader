@@ -29,7 +29,7 @@ from http_fixture import PAYLOAD, start_fixture  # noqa: E402
 
 SNAPSHOT = ROOT / 'build' / 'snapshots' / '2026-11-30-before-grabbers'
 AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) DeltaTest/1.0 "quoted" \\ agent'
-OWN_AGENT = 'DeltaDownloader/2.1'
+OWN_AGENT = 'DeltaDownloader/2.2'
 
 
 class Shell:

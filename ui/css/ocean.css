@@ -1,0 +1,159 @@
+/* Ocean Drive: aubergine dusk with flamingo and aqua neon. The shell is quiet; the stage carries the deco facade. */
+
+/* Bahnschrift ships as one variable file with a width axis; declaring it locally lets font-stretch pick the condensed cuts. */
+@font-face { font-family: "Delta Deco"; src: local("Bahnschrift"), local("Bahnschrift Regular"); font-weight: 300 700; font-stretch: 75% 100%; }
+
+:root[data-theme="ocean"] {
+  color-scheme: dark;
+  --font-deco: "Delta Deco", "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --canvas: #18111d;
+  --panel: #20172a;
+  --panel-2: #281d33;
+  --masthead: transparent;
+  --statusbar: transparent;
+  --line: rgba(255, 214, 240, .12);
+  --line-strong: rgba(255, 214, 240, .62);
+  --text: #fbeef6;
+  --text-2: #cfb8cc;
+  --text-3: #b39db1;
+  --accent: #5ef2e4;
+  --brand-mark: #ff5fa8;
+  --packet: #ffc46b;
+  --primary: #ff5fa8;
+  --primary-hover: #ff7bb8;
+  --primary-ink: #2a0619;
+  --danger: #ff7389;
+  --danger-ink: #2f0711;
+  --field: rgba(255, 214, 240, .05);
+  --field-line: rgba(255, 214, 240, .42);
+  --hover: rgba(255, 214, 240, .06);
+  --hover-strong: rgba(255, 214, 240, .12);
+  --selected: #2e2139;
+  --selected-line: rgba(94, 242, 228, .22);
+  --chip: rgba(255, 214, 240, .11);
+  --chip-on: #5ef2e4;
+  --chip-on-ink: #082a27;
+  --ok: #7ff0b2;
+  --warn: #ffc46b;
+  --wait: #ffa274;
+  --err: #ff7389;
+  --info: #5ef2e4;
+  --track: rgba(255, 214, 240, .12);
+  --fill: linear-gradient(90deg, #ff5fa8, #5ef2e4);
+  --fill-paused: #c9a35f;
+  --fill-done: #7ff0b2;
+  --fill-error: #ff6b81;
+  --fill-waiting: #ff9a66;
+  --fill-partial: rgba(94, 242, 228, .45);
+  --focus: #5ef2e4;
+  --focus-ring: rgba(94, 242, 228, .25);
+  --menu: #2a1f36;
+  --menu-line: rgba(255, 214, 240, .22);
+  --sheet: #20172a;
+  --sheet-foot: rgba(10, 4, 14, .35);
+  --toast: #2a1f36;
+  --toast-ink: #fbeef6;
+  --backdrop: rgba(10, 4, 14, .64);
+  --error-bg: rgba(255, 115, 137, .12);
+  --shadow-pop: 0 22px 54px rgba(8, 2, 12, .6), 0 3px 10px rgba(8, 2, 12, .45);
+  --scroll: rgba(255, 214, 240, .22);
+  --scroll-hover: rgba(255, 214, 240, .38);
+  --switch-off: transparent;
+  --switch-line: #a58ca4;
+  --switch-knob-off: #cfb8cc;
+  --shade: rgba(8, 2, 12, .6);
+  --switch-on: #5ef2e4;
+  --switch-knob: #18111d;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+}
+
+/* brand: condensed capitals, widely tracked */
+[data-theme="ocean"] .brand-name b { font-family: var(--font-deco); font-weight: 600; font-stretch: 75%; font-size: 17px; letter-spacing: .2em; }
+[data-theme="ocean"] .brand-name span { letter-spacing: .26em; }
+[data-theme="ocean"] .btn.primary { font-weight: 700; }
+[data-theme="ocean"] .btn.primary:hover:not(:disabled) { box-shadow: 0 0 0 1px rgba(255, 123, 184, .5), 0 4px 18px rgba(255, 95, 168, .28); }
+
+/* the stage: the whole canvas is the scene; the card is an opaque panel inset on the left */
+[data-theme="ocean"] .stage {
+  border: 1px solid var(--line);
+  background: #231236;
+  box-shadow: 0 14px 34px rgba(8, 2, 12, .5), 0 1px 0 rgba(255, 214, 240, .05) inset;
+}
+[data-theme="ocean"] .scene { display: none; }
+[data-theme="ocean"] .scene-ocean { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+:root:not([data-theme="ocean"]) .scene-ocean { display: none; }
+[data-theme="ocean"] .stage-card {
+  position: absolute; left: 14px; top: 14px; bottom: 14px; height: auto;
+  width: min(50%, 680px);
+  padding: 13px 22px 14px;
+  background: rgba(32, 23, 42, .94);
+  border: 1px solid rgba(255, 214, 240, .14);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(8, 2, 12, .5), 0 1px 0 rgba(255, 214, 240, .06) inset;
+}
+[data-theme="ocean"] .now { gap: 10px; }
+[data-theme="ocean"] .now-title h1 { font: 400 21px/1.2 var(--font-deco); font-stretch: 87.5%; letter-spacing: .02em; }
+[data-theme="ocean"] .now-percent { font: 300 60px/1 var(--font-deco); font-stretch: 75%; letter-spacing: .01em; color: var(--accent); text-shadow: 0 0 18px rgba(94, 242, 228, .32); }
+[data-theme="ocean"] .now-percent small { font-size: 24px; font-weight: 300; color: var(--text-2); text-shadow: none; }
+[data-theme="ocean"] .stage-empty h1 { font: 400 24px/1.2 var(--font-deco); font-stretch: 87.5%; letter-spacing: .02em; }
+[data-theme="ocean"] .stat dd { font-size: 16.5px; }
+[data-theme="ocean"] .now-actions [data-stage="toggle"] { color: var(--accent); border-color: rgba(94, 242, 228, .42); padding-inline: 16px; }
+[data-theme="ocean"] .now-actions [data-stage="toggle"]:hover { background: rgba(94, 242, 228, .1); border-color: var(--accent); }
+html[data-inspector="on"][data-theme="ocean"] .stage-card { top: 10px; bottom: 10px; padding: 9px 20px 10px; }
+html[data-inspector="on"][data-theme="ocean"] .now { gap: 6px; }
+html[data-inspector="on"][data-theme="ocean"] .now-percent { font-size: 44px; }
+html[data-inspector="on"][data-theme="ocean"] .now-percent small { font-size: 19px; }
+/* short windows give the stage 186px, the same as the open details: the card tightens the same way */
+@media (max-height: 700px) {
+  [data-theme="ocean"] .stage-card { top: 10px; bottom: 10px; padding: 9px 20px 10px; }
+  [data-theme="ocean"] .now { gap: 6px; }
+  [data-theme="ocean"] .now-percent, html[data-theme="ocean"] .now-percent { font-size: 44px; }
+  [data-theme="ocean"] .now-percent small { font-size: 19px; }
+}
+
+/* bars: the fill glows only while bytes are landing */
+[data-theme="ocean"] .bar > i { transition: width .6s linear, box-shadow .3s; }
+[data-theme="ocean"] .now .bar { height: 7px; }
+[data-theme="ocean"] [data-status="downloading"] .bar:not(.unknown) { overflow: visible; }
+[data-theme="ocean"] [data-status="downloading"] .bar:not(.unknown) > i { box-shadow: 0 0 9px rgba(255, 95, 168, .38), 0 0 12px rgba(94, 242, 228, .28); }
+[data-theme="ocean"] [data-status="downloading"] .bar.unknown > i { background: linear-gradient(90deg, #ff5fa8, #5ef2e4); }
+
+/* tabs: quiet words with an aqua underline */
+[data-theme="ocean"] .tab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: -3px; height: 2px; border-radius: 2px; background: var(--accent);
+  box-shadow: 0 0 8px rgba(94, 242, 228, .55);
+}
+[data-theme="ocean"] .filters { border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+[data-theme="ocean"] .ledger { margin-top: 0; }
+
+/* file-type tiles in deco pastels */
+[data-theme="ocean"] .ftype { --cat: #cfb8cc; --ftype-bg: #2d2038; --ftype-ink: var(--cat); --ftype-fold: color-mix(in srgb, var(--cat) 70%, #2d2038); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cat) 32%, transparent); }
+[data-theme="ocean"] .ftype[data-cat="Videos"] { --cat: #ff9cc8; }
+[data-theme="ocean"] .ftype[data-cat="Music"] { --cat: #cdb0ff; }
+[data-theme="ocean"] .ftype[data-cat="Documents"] { --cat: #9ff0dc; }
+[data-theme="ocean"] .ftype[data-cat="Programs"] { --cat: #ffc98a; }
+[data-theme="ocean"] .ftype[data-cat="Archives"] { --cat: #f8ead8; }
+[data-theme="ocean"] .ftype[data-cat="Images"] { --cat: #ffa9b8; }
+[data-theme="ocean"] .ftype[data-cat="torrent"] { --cat: #5ef2e4; }
+
+[data-theme="ocean"] .toast { border-color: rgba(255, 214, 240, .26); }
+
+/* selection: a 3px aqua edge plus a hairline, so it never reads as hover */
+[data-theme="ocean"] .row[aria-selected="true"] { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px rgba(94, 242, 228, .2); }
+[data-theme="ocean"] .mono { color: var(--text-2); }
+
+/* settings swatch: aubergine with a glowing flamingo-to-aqua bar */
+.swatch-ocean { background: linear-gradient(180deg, #18111d 0 70%, #2a1f36 70%); box-shadow: inset 0 0 0 1px rgba(255, 214, 240, .3); }
+.swatch-ocean::after { left: 9px; top: 12px; width: 38px; height: 5px; border-radius: 3px; background: linear-gradient(90deg, #ff5fa8, #5ef2e4); box-shadow: 0 0 7px rgba(255, 95, 168, .7), 0 0 9px rgba(94, 242, 228, .45); }
+
+/* narrow windows: the card keeps the stats on one line */
+@media (max-width: 1080px) {
+  [data-theme="ocean"] .stage-card { width: min(54%, 680px); padding-inline: 18px; }
+  [data-theme="ocean"] .now-stats { gap: 22px; }
+  [data-theme="ocean"] .now-stats .stat:nth-child(n+5) { display: none; }
+  [data-theme="ocean"] .now-percent { font-size: 50px; }
+}
+@media (max-width: 1080px) and (max-height: 700px) {
+  [data-theme="ocean"] .now-percent { font-size: 44px; }
+}

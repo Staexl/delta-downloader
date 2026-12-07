@@ -18,6 +18,7 @@ import argparse
 import ctypes
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -30,6 +31,8 @@ HERE = Path(os.path.abspath(__file__)).parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 from http_fixture import start_fixture, PAYLOAD  # noqa: E402
+
+VERSION = re.search(r'#define DD_VERSION_TEXT "([^"]+)"', (ROOT / 'src' / 'delta.h').read_text(encoding='utf-8')).group(1)
 
 TAG = ''.join(c if c.isascii() and c.isalnum() else '_' for c in (os.environ.get('DD_TEST_TAG') or 'EXTTEST')[:23])
 WINDOW_CLASS = 'DeltaDownloaderWindow.' + TAG
@@ -315,8 +318,8 @@ def run_all(exe, run, results):
 
     # ---------------------------------------------------------------- 2. ping, answered by the host alone
     reply, code, seconds = host_call(exe, env, b'{"v":2,"action":"ping"}')
-    pong = bool(reply and reply.get('ok') is True and reply.get('code') == 'pong' and reply.get('message') == 'Delta 2.1.0'
-                and reply.get('version') == '2.1.0' and reply.get('running') is False and reply.get('tools') == {'ytdlp': False, 'ffmpeg': False} and code == 0)
+    pong = bool(reply and reply.get('ok') is True and reply.get('code') == 'pong' and reply.get('message') == 'Delta ' + VERSION
+                and reply.get('version') == VERSION and reply.get('running') is False and reply.get('tools') == {'ytdlp': False, 'ffmpeg': False} and code == 0)
     results.add('ping with Delta closed: pong, running false, nothing started', pong and not find_window() and not our_processes(exe, run)
                 and not (Path(run) / 'localappdata' / 'DeltaDownloader').exists(), 'reply=%s exit=%s %.2fs' % (say(reply), code, seconds))
 

@@ -8,7 +8,7 @@
 #endif
 #include <windows.h>
 #include <stdint.h>
-#define DD_VERSION_TEXT "2.1.0"
+#define DD_VERSION_TEXT "2.2.0"
 #define DD_MAX_JOBS 256
 #define DD_MAX_SEGMENTS 8
 #define DD_URL_LEN 4096
@@ -28,6 +28,10 @@
 typedef enum { DD_QUEUED, DD_CONNECTING, DD_DOWNLOADING, DD_PAUSED, DD_COMPLETED, DD_ERROR, DD_WAITING, DD_SEEDING } DDStatus;
 /* DD_KIND_HLS: a stream playlist Delta saves itself; DD_KIND_MEDIA: a page video saved by yt-dlp. */
 typedef enum { DD_KIND_HTTP, DD_KIND_TORRENT, DD_KIND_HLS, DD_KIND_MEDIA } DDKind;
+/* What a stream or page video is saved as (2.2): the best picture, the best picture no taller than a height, or
+ * the sound alone as an MP3 (page videos and streams through yt-dlp + ffmpeg). Names and heights: request.c. */
+typedef enum { DD_FORMAT_BEST, DD_FORMAT_2160, DD_FORMAT_1440, DD_FORMAT_1080, DD_FORMAT_720, DD_FORMAT_480, DD_FORMAT_360,
+    DD_FORMAT_MP3, DD_FORMAT_COUNT } DDFormat;
 
 typedef struct {
     /* ---- layout shared with state version 4; do not reorder ---- */
@@ -97,6 +101,7 @@ typedef struct {
     const DDCookie *cookies;            /* sent only where each one matches the request address */
     int cookie_count;
     int rename_if_exists;               /* take "name (2).ext" instead of refusing a destination in use */
+    int format;                         /* DD_FORMAT_*: what a stream or page video is saved as (2.2) */
 } DDAddOptions;
 
 int dd_init(const wchar_t *state_dir);
@@ -131,6 +136,8 @@ void dd_format_bytes(uint64_t value, wchar_t *out, size_t count);
  * output) and page. Returns the job id, or 0 with a message in error. */
 int dd_add_stream(const wchar_t *url, int kind, const wchar_t *directory, int start_now, const DDAddOptions *options,
     wchar_t *error, size_t error_count);
+/* What a stream or page-video job is saved as: DD_FORMAT_* (DD_FORMAT_BEST when it has no browser options). */
+int dd_job_format(uint32_t id);
 /* The page a stream job came from ("" when unknown). Returns 0 when there is no such job. */
 int dd_job_page(uint32_t id, wchar_t *page, size_t count);
 

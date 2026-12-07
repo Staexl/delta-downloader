@@ -604,6 +604,121 @@ def case_tools(run):
               'tools missing', answer)
     shell.env('DELTA_STUB_VERSION', '')
 
+def option(args, name, index=0):
+    positions = [i for i, item in enumerate(args) if item == name]
+    return args[positions[index] + 1] if len(positions) > index and positions[index] + 1 < len(args) else None
+
+
+def case_formats(run):
+    """2.2: what a stream or page video is saved as (best, a picture limit, or MP3)."""
+    c, shell = 'formats', run.shell
+    # a page video limited to 720p: yt-dlp sorts by res:720; the snapshot and the sidecar keep the format
+    args_file = run.folder / 'format-720-args.bin'
+    run.use_stub('format-720', ['args ' + str(args_file), 'out [delta] finished|20|20|NA|NA|NA', 'out [delta-step] merge', 'sleep 1500',
+                                'file Clip [f7].mp4 20', 'out [delta-file] {dir}\\Clip [f7].mp4', 'exit 0'])
+    result, event = shell.external({'v': 2, 'kind': 'page', 'url': 'https://video.example/watch?v=f7', 'format': '720p'})
+    job_id = event.get('job', 0) if event else 0
+    run.check(c, result == 1 and job_id > 0, '720p page request added', (result, event))
+    fields = shell.wait_for(job_id, 'detail', 'Merging video and sound')
+    run.check(c, fields[0] == 'REACHED' and fields[1] == 'Downloading', '[delta-step] merge: "Merging video and sound"', fields)
+    view = run.snapshot_job(job_id) or {}
+    run.check(c, view.get('format') == '720p' and view.get('category') == 'Videos', 'snapshot JSON carries the format', view)
+    run.check(c, shell.wait(job_id, 'Completed')[0] == 'REACHED', '720p completes')
+    args = read_args(args_file) if args_file.exists() else []
+    run.check(c, option(args, '-S') == 'res:720,fps,ext:mp4:m4a' and option(args, '-f') == 'bv*+ba/b' and '-x' not in args
+              and 'post_process:[delta-step] %(requested_formats&merge|single)s' in args, 'yt-dlp sorts by res:720 and prints the step', args)
+    run.check(c, (run.sidecar(job_id) or {}).get('format') == '720p', 'sidecar keeps the format', run.sidecar(job_id))
+
+    # MP3: extraction arguments, "Converting to MP3" while ffmpeg works, filed under Music, saved as .mp3
+    args_file = run.folder / 'format-mp3-args.bin'
+    run.use_stub('format-mp3', ['args ' + str(args_file), 'out [delta-title] Song T\u00eftle', 'out [delta] downloading|0|500|NA|NA|NA',
+                                'out [delta] finished|500|500|NA|NA|NA', 'out [delta-step] single', 'sleep 1500',
+                                'file Song T\u00eftle [s1].mp3 700', 'out [delta-file] {dir}\\Song T\u00eftle [s1].mp3', 'exit 0'])
+    result, event = shell.external({'v': 2, 'kind': 'page', 'url': 'https://video.example/watch?v=s1', 'format': 'mp3', 'referrer': REFERER})
+    job_id = event.get('job', 0) if event else 0
+    run.check(c, result == 1 and job_id > 0, 'MP3 page request added', (result, event))
+    view = run.snapshot_job(job_id) or {}
+    run.check(c, view.get('kind') == 'media' and view.get('format') == 'mp3' and view.get('category') == 'Music', 'an MP3 job is filed under Music', view)
+    fields = shell.wait_for(job_id, 'detail', 'Converting to MP3')
+    run.check(c, fields[0] == 'REACHED' and fields[1] == 'Downloading', '"Converting to MP3" while the status stays downloading', fields)
+    run.check(c, shell.wait(job_id, 'Completed')[0] == 'REACHED', 'MP3 completes')
+    job, view = shell.job(job_id) or {}, run.snapshot_job(job_id) or {}
+    run.check(c, job.get('name') == 'Song T\u00eftle [s1].mp3' and Path(job.get('path', '')).stat().st_size == 700 and view.get('category') == 'Music',
+              'saved as .mp3 under Music', (job, view.get('category')))
+    args = read_args(args_file) if args_file.exists() else []
+    run.check(c, option(args, '-f') == 'ba/b' and '-x' in args and option(args, '--audio-format') == 'mp3' and option(args, '--audio-quality') == '0'
+              and '--embed-metadata' in args and '--embed-thumbnail' in args and option(args, '--convert-thumbnails') == 'jpg'
+              and option(args, '--ffmpeg-location') == str(run.tools) and '-S' not in args and '--merge-output-format' not in args,
+              'yt-dlp turns the sound into a tagged MP3', args)
+    run.check(c, (run.sidecar(job_id) or {}).get('format') == 'mp3', 'sidecar: format mp3', run.sidecar(job_id))
+
+    # one file and no merge: "Finishing the video"
+    run.use_stub('format-single', ['out [delta-step] single', 'sleep 1500', 'file One [o1].mp4 10', 'out [delta-file] {dir}\\One [o1].mp4', 'exit 0'])
+    job_id = run.add_stream('media', 'https://video.example/watch?v=o1').get('job', 0)
+    fields = shell.wait_for(job_id, 'detail', 'Finishing the video')
+    run.check(c, fields[0] == 'REACHED', 'one file: "Finishing the video", not "Merging"', fields)
+    run.check(c, shell.wait(job_id, 'Completed')[0] == 'REACHED' and (run.snapshot_job(job_id) or {}).get('format') == 'best',
+              'no format asked: best', run.snapshot_job(job_id))
+
+    # the Add dialog's addStream takes a format too; an unknown one is refused everywhere
+    args_file = run.folder / 'format-add-args.bin'
+    run.use_stub('format-add', ['args ' + str(args_file), 'file Add [a1].mp4 10', 'out [delta-file] {dir}\\Add [a1].mp4', 'exit 0'])
+    _, reply = shell.bridge('addStream', url='https://video.example/watch?v=a1', kind='media', dir='', start=True, format='1080p')
+    job_id = reply.get('job', 0) if reply else 0
+    run.check(c, job_id > 0 and shell.wait(job_id, 'Completed')[0] == 'REACHED', 'addStream with format 1080p completes', reply)
+    args = read_args(args_file) if args_file.exists() else []
+    run.check(c, option(args, '-S') == 'res:1080,fps,ext:mp4:m4a', 'the Add dialog format reaches yt-dlp', args)
+    before = set(shell.status())
+    _, reply = shell.bridge('addStream', url='https://video.example/watch?v=bad', kind='media', dir='', start=True, format='4k')
+    run.check(c, reply and not reply.get('ok') and 'format' in reply.get('error', ''), 'addStream: unknown format refused', reply)
+    result, _ = shell.external({'v': 2, 'kind': 'page', 'url': 'https://video.example/watch?v=bad', 'format': '4k'})
+    run.check(c, result == 3 and set(shell.status()) == before, 'browser request with an unknown format: invalid (3), nothing added', result)
+
+    # MP3 without ffmpeg: hand-off code 5 with the ffmpeg command, nothing added; an existing MP3 job gets the same hint
+    run.use_stub(ffmpeg=False)
+    result, event = shell.external({'v': 2, 'kind': 'page', 'url': 'https://video.example/watch?v=noff', 'format': 'mp3'})
+    run.check(c, result == 5 and event and not event.get('ok') and 'winget install Gyan.FFmpeg' in event.get('error', '') and set(shell.status()) == before,
+              'MP3 without ffmpeg: code 5 and the ffmpeg command', (result, event))
+    _, reply = shell.bridge('addStream', url='https://video.example/watch?v=noff', kind='media', dir='', start=True, format='mp3')
+    run.check(c, reply and not reply.get('ok') and 'Gyan.FFmpeg' in reply.get('error', '') and set(shell.status()) == before,
+              'Add dialog: MP3 without ffmpeg refused with the command', reply)
+    run.use_stub()
+    _, reply = shell.bridge('addStream', url='https://video.example/watch?v=later', kind='media', dir='', start=False, format='mp3')
+    job_id = reply.get('job', 0) if reply else 0
+    run.use_stub(ffmpeg=False)
+    shell.cmd('start', job_id)
+    shell.wait(job_id, 'Error')
+    error = (shell.job(job_id) or {}).get('error', '')
+    run.check(c, error == 'MP3 needs ffmpeg. Install it with: winget install Gyan.FFmpeg', 'an MP3 job whose ffmpeg is gone fails with the command', error)
+    shell.cmd('remove', job_id)
+
+    # a stream playlist: a picture limit picks the variant; MP3 hands the playlist to yt-dlp
+    result, event = shell.external({'v': 2, 'kind': 'hls', 'url': run.url('/ts/master.m3u8'), 'format': '480p', 'title': 'Small stream'})
+    job_id = event.get('job', 0) if event else 0
+    run.check(c, result == 1 and shell.wait(job_id, 'Completed')[0] == 'REACHED', '480p stream completes', (result, event))
+    job = shell.job(job_id) or {}
+    path = Path(job.get('path', ''))
+    run.check(c, job.get('kind') == 'hls' and path.exists() and path.read_bytes() == run.fixture.content.expected['ts-lo'],
+              '480p: the 640x360 variant, not the 720p one', job)
+    run.use_stub('format-hls-mp3', ['file Stream [hls].mp3 30', 'out [delta-file] {dir}\\Stream [hls].mp3', 'exit 0'])
+    result, event = shell.external({'v': 2, 'kind': 'hls', 'url': run.url('/ts/master.m3u8'), 'format': 'mp3', 'referrer': REFERER})
+    job_id = event.get('job', 0) if event else 0
+    view = run.snapshot_job(job_id) or {}
+    run.check(c, result == 1 and view.get('kind') == 'media' and view.get('format') == 'mp3' and view.get('page') == REFERER,
+              'MP3 from a stream playlist: a yt-dlp job, page = the referring page', view)
+    run.check(c, shell.wait(job_id, 'Completed')[0] == 'REACHED', 'MP3 from a stream playlist completes')
+
+    # the format survives a restart
+    run.use_stub()
+    _, reply = shell.bridge('addStream', url='https://video.example/watch?v=keep', kind='media', dir='', start=False, format='mp3')
+    job_id = reply.get('job', 0) if reply else 0
+    shell.close()
+    shell = run.start_shell()
+    view = run.snapshot_job(job_id) or {}
+    run.check(c, view.get('format') == 'mp3' and view.get('category') == 'Music' and view.get('status') == 'paused',
+              'after a restart: still a paused MP3 job', view)
+    shell.cmd('remove', job_id)
+
 # ------------------------------------------------------------------ optional: the real yt-dlp against the fixture
 
 
@@ -690,6 +805,18 @@ def case_real_ytdlp(run):
     fields = shell.wait(job_id, 'Completed', 300000)
     job = shell.job(job_id) or {}
     run.check(c, fields[0] == 'REACHED' and Path(job.get('path', '')).exists(), 'a muxed playlist through yt-dlp', (fields, job))
+    # 2.2: the sound alone as an MP3 (this page has no cover picture: the MP3 must still be saved)
+    _, reply = shell.bridge('addStream', url=run.url('/real/master.m3u8'), kind='media', dir='', start=True, title='Real sound', format='mp3')
+    job_id = reply.get('job', 0) if reply else 0
+    fields = shell.wait(job_id, 'Completed', 300000)
+    job = shell.job(job_id) or {}
+    path = Path(job.get('path', ''))
+    run.check(c, fields[0] == 'REACHED' and path.exists() and path.suffix == '.mp3' and job.get('name') == path.name,
+              'MP3: the sound alone saved as .mp3 (no cover picture on offer)', (fields, job))
+    streams = probe_streams(ffmpeg, path) if path.exists() else None
+    run.check(c, streams is None or streams == ['mp3,audio'], 'the MP3 holds one MP3 sound stream (ffprobe)', streams)
+    view = run.snapshot_job(job_id) or {}
+    run.check(c, view.get('category') == 'Music' and view.get('format') == 'mp3' and run.gone(run.parts(job_id)), 'filed under Music, temporary folder removed', view)
     run.results[-1]['tools'] = {'ytdlp': str(ytdlp), 'ffmpeg': str(ffmpeg), 'version': (answer or {}).get('ytdlp', {}).get('version')}
 
 
@@ -698,7 +825,7 @@ CASES = [
     ('pause resume', case_pause_resume), ('outage parking', case_outage), ('stream errors', case_errors), ('remove stream', case_remove),
     ('name taken', case_name_taken), ('separate sound', case_separate), ('page video', case_media_full),
     ('page video arguments', case_media_arguments), ('page video failures', case_media_failures), ('page video pause', case_media_pause_resume),
-    ('page video remove', case_media_remove), ('needs tool', case_needs_tool), ('getTools', case_tools), ('restart', case_restart),
+    ('page video remove', case_media_remove), ('needs tool', case_needs_tool), ('getTools', case_tools), ('formats', case_formats), ('restart', case_restart),
 ]
 
 

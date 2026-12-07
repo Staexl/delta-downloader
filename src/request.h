@@ -12,8 +12,9 @@
 #define DD_REQUEST_MAX_COOKIES 300
 #define DD_TORRENT_FILE_MAX (8u * 1024u * 1024u)
 
-/* What the window answers to a hand-off; the host turns it into the reply code. */
-enum { DD_REQUEST_ADDED = 1, DD_REQUEST_REFUSED = 2, DD_REQUEST_INVALID = 3, DD_REQUEST_NEEDS_TOOL = 4 };
+/* What the window answers to a hand-off; the host turns it into the reply code. NEEDS_FFMPEG (2.2): an MP3 was
+ * asked for and ffmpeg is missing (reply code needs-tool, with the ffmpeg command). */
+enum { DD_REQUEST_ADDED = 1, DD_REQUEST_REFUSED = 2, DD_REQUEST_INVALID = 3, DD_REQUEST_NEEDS_TOOL = 4, DD_REQUEST_NEEDS_FFMPEG = 5 };
 
 typedef enum { DD_ACTION_ADD, DD_ACTION_PING } DDRequestAction;
 typedef enum { DD_REQUEST_AUTO, DD_REQUEST_HLS, DD_REQUEST_PAGE, DD_REQUEST_TORRENT_FILE } DDRequestKind;
@@ -29,6 +30,7 @@ typedef struct {
     const wchar_t *url;                 /* strings point into `tree`; NULL when absent */
     const wchar_t *referrer, *user_agent, *filename, *title;
     double size;                        /* expected bytes, informational; -1 when absent */
+    int format;                         /* DD_FORMAT_*, DD_FORMAT_BEST when absent; used by kinds hls and page only */
     DDCookie *cookies;                  /* cookie_count entries; their strings also point into `tree` */
     int cookie_count;
     JsonValue *tree;
@@ -47,6 +49,13 @@ wchar_t *request_serialize(const DDRequest *request);
 /* Browser options of an add for dd_add_ex (referrer, user agent, name, title, cookies, rename_if_exists).
  * The pointers stay valid as long as request does. A protocol-1 request has none (2.0 behaviour). */
 void request_add_options(const DDRequest *request, DDAddOptions *options);
+
+/* Formats (2.2): "best", "2160p", "1440p", "1080p", "720p", "480p", "360p", "mp3" in DDFormat order.
+ * request_format_parse returns the DD_FORMAT_* value or -1; request_format_name returns NULL for a value out of
+ * range; request_format_height is the tallest picture wanted, 0 for best and mp3. */
+int request_format_parse(const wchar_t *text);
+const wchar_t *request_format_name(int format);
+int request_format_height(int format);
 
 /* Rules shared with the engine, which checks saved browser options with them again. */
 int request_web_url(const wchar_t *url);         /* http(s), parses, has a host, no user name or password */

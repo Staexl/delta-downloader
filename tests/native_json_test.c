@@ -338,6 +338,48 @@ static void members(void) {
     check_v2("\"url\":\"https://example.com/a\",\"source\":5", 0, "source as a number");
 }
 
+/* The format a stream or page video is saved as (2.2). */
+static int parsed_format(const char *json) {
+    DDRequest request;
+    int format = request_parse_utf8(json, strlen(json), &request) ? request.format : -1;
+    request_free(&request);
+    return format;
+}
+
+static void formats(void) {
+    const char *names[] = { "best", "2160p", "1440p", "1080p", "720p", "480p", "360p", "mp3" };
+    const int heights[] = { 0, 2160, 1440, 1080, 720, 480, 360, 0 };
+    char json[256], name[64];
+    for (int i = 0; i < 8; ++i) {
+        snprintf(json, sizeof(json), "{\"v\":2,\"kind\":\"page\",\"url\":\"https://example.com/watch?v=1\",\"format\":\"%s\"}", names[i]);
+        snprintf(name, sizeof(name), "page format %s", names[i]);
+        expect(parsed_format(json) == i, name);
+        snprintf(json, sizeof(json), "{\"v\":2,\"kind\":\"hls\",\"url\":\"https://example.com/v.m3u8\",\"format\":\"%s\"}", names[i]);
+        snprintf(name, sizeof(name), "hls format %s", names[i]);
+        expect(parsed_format(json) == i, name);
+        snprintf(name, sizeof(name), "format table %s", names[i]);
+        wchar_t wide[16];
+        swprintf(wide, 16, L"%hs", names[i]);
+        expect(request_format_parse(wide) == i && !wcscmp(request_format_name(i), wide) && request_format_height(i) == heights[i], name);
+    }
+    expect(parsed_format("{\"v\":2,\"kind\":\"page\",\"url\":\"https://example.com/watch?v=1\"}") == DD_FORMAT_BEST, "format absent = best");
+    expect(request_format_parse(L"MP3") == -1 && request_format_parse(L"") == -1 && request_format_parse(NULL) == -1
+        && !request_format_name(-1) && !request_format_name(DD_FORMAT_COUNT) && request_format_height(DD_FORMAT_COUNT) == 0, "format table edges");
+    check_v2("\"kind\":\"page\",\"url\":\"https://example.com/a\",\"format\":\"MP3\"", 0, "format in capitals");
+    check_v2("\"kind\":\"page\",\"url\":\"https://example.com/a\",\"format\":\"1080\"", 0, "format without the p");
+    check_v2("\"kind\":\"page\",\"url\":\"https://example.com/a\",\"format\":\"4k\"", 0, "format 4k");
+    check_v2("\"kind\":\"page\",\"url\":\"https://example.com/a\",\"format\":\"m4a\"", 0, "format m4a");
+    check_v2("\"kind\":\"page\",\"url\":\"https://example.com/a\",\"format\":\"\"", 0, "empty format");
+    check_v2("\"kind\":\"page\",\"url\":\"https://example.com/a\",\"format\":720", 0, "format as a number");
+    check_v2("\"kind\":\"page\",\"url\":\"https://example.com/a\",\"format\":null", 0, "format null");
+    check_v2("\"kind\":\"page\",\"url\":\"https://example.com/a\",\"format\":[\"mp3\"]", 0, "format as a list");
+    check_v2("\"kind\":\"page\",\"url\":\"https://example.com/a\",\"format\":\"mp3\",\"format\":\"best\"", 0, "two format members");
+    /* other kinds ignore a known format and still refuse an unknown one */
+    expect(parsed_format("{\"v\":2,\"url\":\"https://example.com/a.zip\",\"format\":\"mp3\"}") == DD_FORMAT_BEST, "auto ignores the format");
+    check_v2("\"url\":\"https://example.com/a.zip\",\"format\":\"flac\"", 0, "auto refuses an unknown format");
+    check("{\"url\":\"https://example.com/a.zip\",\"format\":\"flac\"}", 1, "protocol 1: format not read");
+}
+
 #define COOKIE(fields) "\"url\":\"https://example.com/a\",\"cookies\":[{" fields "}]"
 
 static void cookies(void) {
@@ -515,6 +557,30 @@ static void round_trip(void) {
     expect(!options.rename_if_exists && !options.cookies && !options.referrer && !options.filename, "protocol 1 has no add options");
     free(text);
     request_free(&first);
+    /* the format travels to the window with a stream or page video, and only with one */
+    const char *video = "{\"v\":2,\"kind\":\"page\",\"url\":\"https://www.youtube.com/watch?v=jNQXAC9IVRw\",\"format\":\"720p\"}";
+    expect(request_parse_utf8(video, strlen(video), &first), "page video with a format parses");
+    text = request_serialize(&first);
+    expect(text && wcsstr(text, L"\"format\":\"720p\"") && request_parse(text, &second) && second.format == DD_FORMAT_720, "format survives the round trip");
+    request_add_options(&second, &options);
+    expect(options.format == DD_FORMAT_720, "format reaches the add options");
+    request_free(&second);
+    free(text);
+    request_free(&first);
+    const char *best = "{\"v\":2,\"kind\":\"page\",\"url\":\"https://example.com/watch\",\"format\":\"best\"}";
+    expect(request_parse_utf8(best, strlen(best), &first), "page video with format best parses");
+    text = request_serialize(&first);
+    expect(text && !wcsstr(text, L"format"), "best is the default and is not written");
+    free(text);
+    request_free(&first);
+    const char *file = "{\"v\":2,\"url\":\"https://example.com/a.zip\",\"format\":\"mp3\"}";
+    expect(request_parse_utf8(file, strlen(file), &first), "file with a format parses");
+    text = request_serialize(&first);
+    expect(text && !wcsstr(text, L"format"), "a file does not carry the format on");
+    request_add_options(&first, &options);
+    expect(options.format == DD_FORMAT_BEST, "a file's add options have no format");
+    free(text);
+    request_free(&first);
     const char *ping = "{\"v\":2,\"action\":\"ping\"}";
     expect(request_parse_utf8(ping, strlen(ping), &first) && first.action == DD_ACTION_PING && !first.url, "ping parses");
     request_free(&first);
@@ -531,6 +597,7 @@ int main(void) {
     protocol_one();
     hostile_json();
     members();
+    formats();
     cookies();
     torrent_files();
     round_trip();
@@ -538,6 +605,6 @@ int main(void) {
         fprintf(stderr, "%d of %d request validator checks failed\n", failures, checks);
         return 1;
     }
-    printf("PASS %d request validator checks (protocol 1 and 2, hostile input, cookies, torrent files, round trip)\n", checks);
+    printf("PASS %d request validator checks (protocol 1 and 2, hostile input, formats, cookies, torrent files, round trip)\n", checks);
     return 0;
 }

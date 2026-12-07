@@ -141,7 +141,9 @@ static int hls_run(InternalJob *job) {
     int workers = job->pub.requested_connections ? job->pub.requested_connections : g_settings.connections;
     copy_text(job->pub.detail, DD_DETAIL_LEN, L"Reading the stream playlist");
     LeaveCriticalSection(&g_lock);
-    HlsRunOptions options = { hls_fetch, job, hls_job_cancelled, hls_job_progress, job, workers, 0 };
+    /* job->request never changes while the job exists, so it is read without the lock. */
+    HlsRunOptions options = { hls_fetch, job, hls_job_cancelled, hls_job_progress, job, workers, 0,
+        job->request ? request_format_height(job->request->format) : 0 };
     int code = hls_prepare(url, &options, &media, &result);
     if (code == HLS_ERR_SEPARATE_AUDIO && !cancelled(job)) {
         wchar_t tool[DD_PATH_LEN];
@@ -238,6 +240,9 @@ int dd_add_stream(const wchar_t *url, int kind, const wchar_t *directory, int st
     if (!g_initialized || !valid_url(url)) { copy_text(error, error_count, L"Enter a complete http:// or https:// URL without embedded credentials."); return 0; }
     if (kind != DD_KIND_HLS && kind != DD_KIND_MEDIA) { copy_text(error, error_count, L"Choose a stream playlist or a video page."); return 0; }
     if (options && !options_valid(options)) { copy_text(error, error_count, L"The browser details of this download are not valid."); return 0; }
+    /* The sound alone as an MP3 is yt-dlp's work (with ffmpeg), for a stream playlist too. */
+    int mp3 = options && options->format == DD_FORMAT_MP3;
+    if (mp3) kind = DD_KIND_MEDIA;
     /* The browser's title names the output; without one its file name (minus the extension), then the link. */
     const wchar_t *title = options && options->title && options->title[0] ? options->title : NULL;
     if (!title && options && options->filename) {
@@ -250,7 +255,7 @@ int dd_add_stream(const wchar_t *url, int kind, const wchar_t *directory, int st
     }
     if (kind == DD_KIND_HLS) hls_output_name(title, url, L".ts", name, DD_NAME_LEN);
     else if (title) hls_output_name(title, NULL, L"", name, DD_NAME_LEN);
-    else copy_text(name, DD_NAME_LEN, L"Page video");
+    else copy_text(name, DD_NAME_LEN, mp3 ? L"Page audio" : L"Page video");
     int failed;
     JobRequest *request = copy_request(options, &failed);
     if (failed || (request && !write_request_file(request, pending))) {
@@ -286,7 +291,7 @@ int dd_add_stream(const wchar_t *url, int kind, const wchar_t *directory, int st
     job->pub.kind = kind;
     copy_text(job->pub.url, DD_URL_LEN, url);
     set_destination(job, absolute);
-    copy_text(job->pub.category, 32, L"Videos");
+    copy_text(job->pub.category, 32, mp3 ? L"Music" : L"Videos");
     job->pub.status = start_now ? DD_QUEUED : DD_PAUSED;
     job->pub.connections = kind == DD_KIND_HLS ? g_settings.connections : 1;
     if (options) job->pub.requested_connections = options->connections;
@@ -299,6 +304,15 @@ int dd_add_stream(const wchar_t *url, int kind, const wchar_t *directory, int st
     dd_save();
     dd_tick();
     return id;
+}
+int dd_job_format(uint32_t id) {
+    int format = DD_FORMAT_BEST;
+    if (!g_initialized) return format;
+    EnterCriticalSection(&g_lock);
+    InternalJob *job = find_job(id);
+    if (job && job->request) format = job->request->format;
+    LeaveCriticalSection(&g_lock);
+    return format;
 }
 int dd_job_page(uint32_t id, wchar_t *page, size_t count) {
     if (page && count) page[0] = 0;

@@ -31,20 +31,21 @@ export function createMock(publish) {
     job({ id: 10, name: 'Holiday-photos-2026.zip', url: 'https://share.example.com/a/holiday-photos-2026.zip', category: 'Images', status: 'completed', total: 96 * MIB, done: 96 * MIB }),
     // 2.1 stream jobs. Older (higher id) than the jobs above, so the default list keeps its first ten rows.
     // "hls": native stream, size is an estimate until it finishes; "media": a page video handed to yt-dlp.
-    job({ id: 11, name: 'Keynote-recording-2026.ts', url: 'https://stream.example.com/vod/keynote-2026/master.m3u8', kind: 'hls', category: 'Videos', status: 'downloading', total: 1.1 * 1024 * MIB, done: 0.43 * 1024 * MIB, segments: { done: 188, total: 480 }, detail: 'Segment 188 of 480', target: 5.2 * MIB, connections: 4, page: 'https://events.example.com/keynote-2026' }),
-    job({ id: 12, name: 'Lecture 12 - Fourier Transforms [a8f3k29Lm0Q].mp4', url: 'https://www.youtube.com/watch?v=a8f3k29Lm0Q', page: 'https://www.youtube.com/watch?v=a8f3k29Lm0Q', kind: 'media', tool: 'yt-dlp', category: 'Videos', status: 'downloading', total: 286 * MIB, done: 121 * MIB, target: 3.4 * MIB, connections: 1 }),
-    job({ id: 13, name: 'Studio Tour 2026 [Zq81xPw03Td].mp4', url: 'https://vimeo.com/884455667', page: 'https://vimeo.com/884455667', kind: 'media', tool: 'yt-dlp', category: 'Videos', status: 'downloading', total: 612 * MIB, done: 612 * MIB, detail: 'Merging video and sound', hold: true, connections: 1 }),
-    job({ id: 14, name: 'Concert-recording.ts', url: 'https://cdn.example.net/vod/concert/index.m3u8?token=abc', kind: 'hls', category: 'Videos', status: 'waiting', total: 2.4 * 1024 * MIB, done: 0.9 * 1024 * MIB, segments: { done: 312, total: 830 }, retries: 2, retryUntil: now + 24000, detail: 'The server is not answering. Your partial file is kept and Delta retries by itself.', connections: 4 }),
-    job({ id: 15, name: 'Conference talk', url: 'https://www.youtube.com/watch?v=Xr7Pq02mBvE', page: 'https://www.youtube.com/watch?v=Xr7Pq02mBvE', kind: 'media', tool: 'yt-dlp', category: 'Videos', status: 'error', error: 'Install yt-dlp: winget install yt-dlp.yt-dlp', connections: 1 }),
-    job({ id: 16, name: 'Product-demo-reel.ts', url: 'https://assets.example.com/video/demo-reel/playlist.m3u8', kind: 'hls', category: 'Videos', status: 'completed', total: 318 * MIB, done: 318 * MIB, segments: { done: 214, total: 214 }, page: 'https://example.com/demo', connections: 4 }),
-    job({ id: 17, name: 'Intro to Operating Systems [kP02mZxQw9c].mp4', url: 'https://www.youtube.com/watch?v=kP02mZxQw9c', page: 'https://www.youtube.com/watch?v=kP02mZxQw9c', kind: 'media', tool: 'yt-dlp', category: 'Videos', status: 'completed', total: 164 * MIB, done: 164 * MIB, connections: 1 }),
-    job({ id: 18, name: 'Webinar-replay', url: 'https://live.example.org/replay/index.m3u8', kind: 'hls', category: 'Videos', status: 'error', error: 'This stream keeps its sound separately. Install yt-dlp and ffmpeg (Settings shows how) to save it.', connections: 4 }),
+    job({ id: 11, name: 'Keynote-recording-2026.ts', url: 'https://stream.example.com/vod/keynote-2026/master.m3u8', kind: 'hls', format: '1080p', category: 'Videos', status: 'downloading', total: 1.1 * 1024 * MIB, done: 0.43 * 1024 * MIB, segments: { done: 188, total: 480 }, detail: 'Segment 188 of 480', target: 5.2 * MIB, connections: 4, page: 'https://events.example.com/keynote-2026' }),
+    job({ id: 12, name: 'Lecture 12 - Fourier Transforms [a8f3k29Lm0Q].mp4', url: 'https://www.youtube.com/watch?v=a8f3k29Lm0Q', page: 'https://www.youtube.com/watch?v=a8f3k29Lm0Q', kind: 'media', tool: 'yt-dlp', format: 'best', category: 'Videos', status: 'downloading', total: 286 * MIB, done: 121 * MIB, target: 3.4 * MIB, connections: 1 }),
+    job({ id: 13, name: 'Studio Tour 2026 [Zq81xPw03Td].mp4', url: 'https://vimeo.com/884455667', page: 'https://vimeo.com/884455667', kind: 'media', tool: 'yt-dlp', format: 'best', category: 'Videos', status: 'downloading', total: 612 * MIB, done: 612 * MIB, detail: 'Merging video and sound', hold: true, connections: 1 }),
+    job({ id: 14, name: 'Concert-recording.ts', url: 'https://cdn.example.net/vod/concert/index.m3u8?token=abc', kind: 'hls', format: 'best', category: 'Videos', status: 'waiting', total: 2.4 * 1024 * MIB, done: 0.9 * 1024 * MIB, segments: { done: 312, total: 830 }, retries: 2, retryUntil: now + 24000, detail: 'The server is not answering. Your partial file is kept and Delta retries by itself.', connections: 4 }),
+    job({ id: 15, name: 'Conference talk', url: 'https://www.youtube.com/watch?v=Xr7Pq02mBvE', page: 'https://www.youtube.com/watch?v=Xr7Pq02mBvE', kind: 'media', tool: 'yt-dlp', format: 'best', category: 'Videos', status: 'error', error: 'Install yt-dlp: winget install yt-dlp.yt-dlp', connections: 1 }),
+    job({ id: 16, name: 'Product-demo-reel.ts', url: 'https://assets.example.com/video/demo-reel/playlist.m3u8', kind: 'hls', format: 'best', category: 'Videos', status: 'completed', total: 318 * MIB, done: 318 * MIB, segments: { done: 214, total: 214 }, page: 'https://example.com/demo', connections: 4 }),
+    job({ id: 17, name: 'Intro to Operating Systems [kP02mZxQw9c].mp4', url: 'https://www.youtube.com/watch?v=kP02mZxQw9c', page: 'https://www.youtube.com/watch?v=kP02mZxQw9c', kind: 'media', tool: 'yt-dlp', format: '720p', category: 'Videos', status: 'completed', total: 164 * MIB, done: 164 * MIB, connections: 1 }),
+    job({ id: 18, name: 'Webinar-replay', url: 'https://live.example.org/replay/index.m3u8', kind: 'hls', format: 'best', category: 'Videos', status: 'error', error: 'This stream keeps its sound separately. Install yt-dlp and ffmpeg (Settings shows how) to save it.', connections: 4 }),
+    job({ id: 19, name: 'Lo-fi study mix [Hq8Lr2Zt0sA].mp3', url: 'https://www.youtube.com/watch?v=Hq8Lr2Zt0sA', page: 'https://www.youtube.com/watch?v=Hq8Lr2Zt0sA', kind: 'media', tool: 'yt-dlp', format: 'mp3', category: 'Music', status: 'downloading', total: 58 * MIB, done: 58 * MIB, detail: 'Converting to MP3', hold: true, connections: 1 }),
   ];
-  // Tools the engine finds (2.1 getTools). Preview: #tools=ok (default) | ytdlp (yt-dlp missing) | none (both missing).
+  // Tools the engine finds (2.1 getTools). Preview: #tools=ok (default) | ytdlp (yt-dlp missing) | ffmpeg (ffmpeg missing) | none (both missing).
   const toolsMode = new URLSearchParams(location.hash.slice(1)).get('tools') || 'ok';
   const tools = {
-    ytdlp: toolsMode === 'ok' ? { found: true, path: 'C:\\Users\\you\\AppData\\Local\\Microsoft\\WinGet\\Links\\yt-dlp.exe', version: '2025.11.12' } : { found: false, path: '', version: '' },
-    ffmpeg: toolsMode === 'none' ? { found: false, path: '' } : { found: true, path: 'C:\\Users\\you\\AppData\\Local\\Microsoft\\WinGet\\Links\\ffmpeg.exe' },
+    ytdlp: toolsMode === 'ok' || toolsMode === 'ffmpeg' ? { found: true, path: 'C:\\Users\\you\\AppData\\Local\\Microsoft\\WinGet\\Links\\yt-dlp.exe', version: '2025.11.12' } : { found: false, path: '', version: '' },
+    ffmpeg: toolsMode === 'none' || toolsMode === 'ffmpeg' ? { found: false, path: '' } : { found: true, path: 'C:\\Users\\you\\AppData\\Local\\Microsoft\\WinGet\\Links\\ffmpeg.exe' },
   };
   let stamp = performance.now();
 
@@ -121,10 +122,14 @@ export function createMock(publish) {
     }),
     getTools: () => ({ ytdlp: { ...tools.ytdlp }, ffmpeg: { ...tools.ffmpeg } }),
     // The real engine refuses a page video when yt-dlp is missing (bridge error text from the contract).
-    addStream: ({ url, kind, title, dir, start }) => {
+    // 2.2: format "best" | "2160p" ... "360p" | "mp3"; an MP3 is made by yt-dlp with ffmpeg, from a playlist too.
+    addStream: ({ url, kind, title, dir, start, format = 'best' }) => {
+      const mp3 = format === 'mp3';
+      if (mp3) kind = 'media';
       if (kind === 'media' && !tools.ytdlp.found) return { ok: false, error: 'Video pages need yt-dlp. Install it with: winget install yt-dlp.yt-dlp' };
-      const name = title || (kind === 'hls' ? decodeURIComponent(url.split('?')[0].split('/').slice(-2, -1)[0] || 'stream') + '.ts' : 'Page video');
-      const entry = job({ id: nextId++, name, url, kind, category: 'Videos', status: start ? 'downloading' : 'paused', total: kind === 'hls' ? 900 * MIB : 400 * MIB, done: 0, target: 4 * MIB, added: Date.now(), connections: kind === 'hls' ? 4 : 1,
+      if (mp3 && !tools.ffmpeg.found) return { ok: false, error: 'MP3 needs ffmpeg. Install it with: winget install Gyan.FFmpeg' };
+      const name = title || (mp3 ? 'Page audio' : kind === 'hls' ? decodeURIComponent(url.split('?')[0].split('/').slice(-2, -1)[0] || 'stream') + '.ts' : 'Page video');
+      const entry = job({ id: nextId++, name, url, kind, format, category: mp3 ? 'Music' : 'Videos', status: start ? 'downloading' : 'paused', total: kind === 'hls' ? 900 * MIB : mp3 ? 60 * MIB : 400 * MIB, done: 0, target: 4 * MIB, added: Date.now(), connections: kind === 'hls' ? 4 : 1,
         ...(kind === 'hls' ? { segments: { done: 0, total: 300 } } : { page: url, tool: 'yt-dlp' }) });
       jobs.push(entry);
       return { job: entry.id, dir };

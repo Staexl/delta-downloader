@@ -238,6 +238,7 @@ class Content:
             '#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720,CODECS="avc1.4d401f,mp4a.40.2"\nhi/index.m3u8?session=xyz\n'
             '#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS="mp4a.40.2"\naud/index.m3u8\n').encode(), PLAYLIST)
         self.expected['ts'] = b''.join(hi)
+        self.expected['ts-lo'] = b''.join(lo)   # the 640x360 variant (a 360p or 480p limit picks it)
 
         init = box('ftyp', 1, 720)
         fragments = [box('moof', i, 3000 + 400 * i) for i in range(5)]

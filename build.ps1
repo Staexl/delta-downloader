@@ -2,7 +2,7 @@ param(
     [switch]$Debug,
     [switch]$Dev,        # do not embed the interface: the executable loads ui\ from the folder above it
     [switch]$Publish,    # also copy the result to submission\DeltaDownloader.exe (the previous one is kept in build\previous-release)
-    [string]$OutputPath = 'build/DeltaDownloader-2.1.0.exe',
+    [string]$OutputPath = 'build/DeltaDownloader-2.2.0.exe',
     [string]$WorkDir = 'build'   # intermediates and test harnesses go here; give parallel builds their own folder
 )
 # Builds Delta Downloader 2.1: the C engine (HTTP, mirrors, BitTorrent, HLS streams, yt-dlp page videos), the WebView2 host and,

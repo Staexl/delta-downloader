@@ -66,14 +66,19 @@ typedef struct {
     const wchar_t *user_agent;          /* optional */
     const wchar_t *cookies_file;        /* optional */
     const wchar_t *js_runtime;          /* optional "deno:<path>" / "node:<path>" for --js-runtimes */
+    int max_height;                     /* 0: the best picture; else the tallest wanted, e.g. 720 (-S res:720) */
+    int audio_mp3;                      /* 1: the sound alone as an MP3 with tags and cover art (needs ffmpeg) */
 } YtArgs;
 typedef struct {
     const wchar_t *argv[YT_MAX_ARGS];   /* arguments after the program name */
     int count;
-    wchar_t temp[YT_PATH_LEN + 8], ffmpeg_dir[YT_PATH_LEN];
+    wchar_t temp[YT_PATH_LEN + 8], ffmpeg_dir[YT_PATH_LEN], sort[48];
 } YtArgv;
-/* The contract's argument list plus `--encoding utf-8`. Without ffmpeg: `-f b`, no merge options.
- * Returns 0 when a required value is missing or too long. argv points into args and out. */
+/* The contract's argument list plus `--encoding utf-8` and a post_process print ([delta-step] merge|single).
+ * Without ffmpeg: `-f b`, no merge options. max_height limits the picture (yt-dlp then takes the best format no
+ * taller, or the smallest when every format is taller); audio_mp3 asks for `-f ba/b -x --audio-format mp3` and
+ * needs ffmpeg. Returns 0 when a required value is missing or too long, or for an MP3 without ffmpeg.
+ * argv points into args and out. */
 int ytdlp_arguments(const YtArgs *args, YtArgv *out);
 /* Quotes one argument the way CommandLineToArgvW and the Microsoft C runtime read it back.
  * Returns the length written, or 0 when it does not fit (count includes the terminating NUL). */
@@ -119,6 +124,7 @@ typedef struct {
     int size_estimated;                 /* size includes total_bytes_estimate */
     int downloads_finished;
     int merging;                        /* a post-processing step is running */
+    int joining;                        /* that step merges separate video and sound ([delta-step] merge, [Merger]) */
     wchar_t title[YT_TITLE_LEN];
     wchar_t file[YT_PATH_LEN];
     wchar_t error[YT_ERROR_LEN];        /* last ERROR: line without the prefix */
@@ -139,6 +145,8 @@ typedef struct {
     void (*update)(void *context, const YtState *state, int line_kind);
     int (*cancelled)(void *context);
     void *context;
+    int max_height;                     /* as in YtArgs */
+    int audio_mp3;                      /* as in YtArgs; without ffmpeg the run ends with YT_NEEDS_TOOL */
 } YtJob;
 enum { YT_DONE, YT_FAILED, YT_CANCELLED, YT_NEEDS_TOOL };
 typedef struct {
@@ -148,6 +156,8 @@ typedef struct {
     wchar_t title[YT_TITLE_LEN];
     wchar_t message[YT_MESSAGE_LEN];    /* YT_FAILED / YT_NEEDS_TOOL: text for the person */
 } YtOutcome;
+/* What a job reports when an MP3 is wanted and ffmpeg is missing. */
+#define YT_MP3_NEEDS_FFMPEG L"MP3 needs ffmpeg. Install it with: winget install Gyan.FFmpeg"
 /* Finds the tools, writes temp_dir\cookies.txt when there are cookies, runs yt-dlp, parses its output
  * and deletes the cookies file again. Completed = exit code 0 and a reported file that exists; exit code 0
  * without one is "yt-dlp finished but saved no file.", otherwise the last ERROR: line or the exit code. */

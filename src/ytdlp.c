@@ -291,8 +291,10 @@ int ytdlp_arguments(const YtArgs *args, YtArgv *out) {
     if (!out) return 0;
     memset(out, 0, sizeof(*out));
     if (!args || !has_text(args->url) || wcslen(args->url) >= YT_URL_LEN || !has_text(args->download_dir) || wcslen(args->download_dir) >= YT_PATH_LEN
-        || !has_text(args->temp_dir) || wcslen(args->temp_dir) >= YT_PATH_LEN) return 0;
+        || !has_text(args->temp_dir) || wcslen(args->temp_dir) >= YT_PATH_LEN || args->max_height < 0 || args->max_height > 99999) return 0;
     int ffmpeg = has_text(args->ffmpeg_path);
+    /* yt-dlp needs ffmpeg to turn the sound into an MP3. */
+    if (args->audio_mp3 && !ffmpeg) return 0;
     if (ffmpeg) {
         if (wcslen(args->ffmpeg_path) >= YT_PATH_LEN) return 0;
         copy_text(out->ffmpeg_dir, YT_PATH_LEN, args->ffmpeg_path);
@@ -303,13 +305,28 @@ int ytdlp_arguments(const YtArgs *args, YtArgv *out) {
     swprintf(out->temp, YT_PATH_LEN + 8, L"temp:%ls", args->temp_dir);
     int ok = 1;
     for (size_t i = 0; i < sizeof(head) / sizeof(head[0]); ++i) ok = ok && add(out, head[i]);
-    ok = ok && add(out, L"-f") && add(out, ffmpeg ? L"bv*+ba/b" : L"b") && add(out, L"-S") && add(out, L"res,fps,ext:mp4:m4a");
-    if (ffmpeg) ok = ok && add(out, L"--merge-output-format") && add(out, L"mp4/mkv") && add(out, L"--ffmpeg-location") && add(out, out->ffmpeg_dir);
+    if (args->audio_mp3) {
+        /* The best sound alone (or the best whole file when a site has no separate sound), turned into a
+           best-quality VBR MP3 that carries the title, artist and date and the cover picture as JPEG. */
+        ok = ok && add(out, L"-f") && add(out, L"ba/b") && add(out, L"-x") && add(out, L"--audio-format") && add(out, L"mp3")
+            && add(out, L"--audio-quality") && add(out, L"0") && add(out, L"--embed-metadata") && add(out, L"--embed-thumbnail")
+            && add(out, L"--convert-thumbnails") && add(out, L"jpg") && add(out, L"--ffmpeg-location") && add(out, out->ffmpeg_dir);
+    } else {
+        /* res:N makes yt-dlp take the best format no taller than N, or the smallest one when every format is taller. */
+        if (args->max_height > 0) swprintf(out->sort, sizeof(out->sort) / sizeof(out->sort[0]), L"res:%d,fps,ext:mp4:m4a", args->max_height);
+        else copy_text(out->sort, sizeof(out->sort) / sizeof(out->sort[0]), L"res,fps,ext:mp4:m4a");
+        ok = ok && add(out, L"-f") && add(out, ffmpeg ? L"bv*+ba/b" : L"b") && add(out, L"-S") && add(out, out->sort);
+        if (ffmpeg) ok = ok && add(out, L"--merge-output-format") && add(out, L"mp4/mkv") && add(out, L"--ffmpeg-location") && add(out, out->ffmpeg_dir);
+    }
     ok = ok && add(out, L"-P") && add(out, args->download_dir) && add(out, L"-P") && add(out, out->temp)
         && add(out, L"-o") && add(out, L"%(title).150B [%(id)s].%(ext)s")
         && add(out, L"--progress-template")
         && add(out, L"download:[delta] %(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s")
-        && add(out, L"--print") && add(out, L"before_dl:[delta-title] %(title)s") && add(out, L"--print") && add(out, L"after_move:[delta-file] %(filepath)s");
+        && add(out, L"--print") && add(out, L"before_dl:[delta-title] %(title)s")
+        /* --print makes yt-dlp quiet, so its own [Merger] / [ExtractAudio] lines never come: this line says when
+           ffmpeg starts and whether it joins separate video and sound. */
+        && add(out, L"--print") && add(out, L"post_process:[delta-step] %(requested_formats&merge|single)s")
+        && add(out, L"--print") && add(out, L"after_move:[delta-file] %(filepath)s");
     if (has_text(args->referrer)) ok = ok && add(out, L"--referer") && add(out, args->referrer);
     if (has_text(args->user_agent)) ok = ok && add(out, L"--user-agent") && add(out, args->user_agent);
     if (has_text(args->cookies_file)) ok = ok && add(out, L"--cookies") && add(out, args->cookies_file);
@@ -745,6 +762,11 @@ int ytdlp_parse_line(YtState *state, const char *line, size_t length) {
         text_field(line + 14, length - 14, state->title, YT_TITLE_LEN, 1);
         return state->title[0] ? YT_LINE_TITLE : YT_LINE_OTHER;
     }
+    if (starts(line, length, "[delta-step] ")) {
+        state->merging = 1;
+        state->joining = length - 13 >= 5 && !memcmp(line + 13, "merge", 5);
+        return YT_LINE_MERGING;
+    }
     if (starts(line, length, "[delta-file] ")) {
         text_field(line + 13, length - 13, state->file, YT_PATH_LEN, 0);
         return state->file[0] ? YT_LINE_FILE : YT_LINE_OTHER;
@@ -758,6 +780,7 @@ int ytdlp_parse_line(YtState *state, const char *line, size_t length) {
     }
     for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) if (starts(line, length, steps[i])) {
         state->merging = 1;
+        if (i == 0) state->joining = 1;
         return YT_LINE_MERGING;
     }
     return YT_LINE_OTHER;
@@ -791,6 +814,11 @@ int ytdlp_download(const YtJob *job, YtOutcome *outcome) {
         ytdlp_install_hint(!have_ffmpeg, outcome->message, YT_MESSAGE_LEN);
         return YT_NEEDS_TOOL;
     }
+    if (job->audio_mp3 && !have_ffmpeg) {
+        outcome->result = YT_NEEDS_TOOL;
+        copy_text(outcome->message, YT_MESSAGE_LEN, YT_MP3_NEEDS_FFMPEG);
+        return YT_NEEDS_TOOL;
+    }
     if (!make_directory(job->temp_dir)) {
         windows_message(outcome->message, YT_MESSAGE_LEN, L"Could not create the folder for the video parts", GetLastError());
         return YT_FAILED;
@@ -811,7 +839,7 @@ int ytdlp_download(const YtJob *job, YtOutcome *outcome) {
         }
     }
     YtArgs args = { job->url, job->download_dir, job->temp_dir, have_ffmpeg ? ffmpeg : NULL, job->referrer, job->user_agent,
-        use_cookies ? cookies : NULL, have_runtime ? js_runtime : NULL };
+        use_cookies ? cookies : NULL, have_runtime ? js_runtime : NULL, job->max_height, job->audio_mp3 };
     YtArgv argv;
     if (!ytdlp_arguments(&args, &argv)) {
         if (use_cookies) DeleteFileW(cookies);

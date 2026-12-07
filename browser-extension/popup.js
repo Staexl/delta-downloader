@@ -1,10 +1,17 @@
-// Popup: Delta status, the catching switch, videos found on the tab, the paste box and the last result.
-// Everything that talks to the native host goes through the service worker.
+// Popup: Delta status, the catching switch, what videos are saved as, videos found on the tab, the paste box and the
+// last result. Everything that talks to the native host goes through the service worker.
 const $ = id => document.getElementById(id);
 const LINK = /^(https?:\/\/|magnet:\?)\S+$/i;
 const YTDLP_COMMAND = 'winget install yt-dlp.yt-dlp';
 const FFMPEG_COMMAND = 'winget install Gyan.FFmpeg';
 let tabId = null;
+// What page videos and streams are saved as (stored for the service worker, which reads it on every send):
+// mode 'video' with a quality ('best' or a picture limit such as '720p'), or mode 'mp3' (the sound alone).
+const QUALITIES = ['best', '2160p', '1440p', '1080p', '720p', '480p', '360p'];
+let format = {mode: 'video', quality: 'best'};
+let ffmpegMissing = false;
+let lastState = null;
+const chosen = () => format.mode === 'mp3' ? 'mp3' : format.quality;
 
 const call = message => chrome.runtime.sendMessage({tabId, ...message});
 
@@ -50,6 +57,7 @@ function renderStatus(ping) {
   }
   box.className = 'status ok';
   text.textContent = 'Connected · ' + (ping.version ? 'Delta ' + ping.version : 'Delta') + (ping.running ? ' is open' : ' is closed');
+  ffmpegMissing = !!(ping.tools && ping.tools.ffmpeg === false);
   const missing = [];
   if (ping.tools && !ping.tools.ytdlp) missing.push(['yt-dlp', YTDLP_COMMAND]);
   if (ping.tools && !ping.tools.ffmpeg) missing.push(['ffmpeg', FFMPEG_COMMAND]);
@@ -61,6 +69,32 @@ function renderStatus(ping) {
 }
 
 const TYPE_LABEL = {file: 'File', hls: 'Stream', page: 'Manifest'};
+
+// How one detected item will be saved with the current choice. A plain file is saved as it is, unless MP3 is chosen.
+function itemNote(item) {
+  if (chosen() === 'mp3') return 'as MP3 · yt-dlp';
+  if (item.type === 'file') return '';
+  return [format.quality === 'best' ? '' : 'up to ' + format.quality, item.type === 'page' ? 'uses yt-dlp' : ''].filter(Boolean).join(' · ');
+}
+
+function renderFormat() {
+  const mp3 = format.mode === 'mp3';
+  for (const radio of document.querySelectorAll('input[name="mode"]')) radio.checked = radio.value === format.mode;
+  $('quality').value = format.quality;
+  $('quality').disabled = mp3;
+  const note = $('format-note');
+  note.textContent = mp3
+    ? (ffmpegMissing ? 'MP3 needs ffmpeg. Install it with the command above, then reopen Delta.' : 'Sound only: an MP3 with the title, artist and cover art.')
+    : format.quality === 'best' ? 'The best picture and sound the site offers.' : 'Up to ' + format.quality + ': the largest size that fits.';
+  note.className = 'hint' + (mp3 && ffmpegMissing ? ' warn' : '');
+  $('page-video').textContent = mp3 ? 'Save the sound on this page as MP3 (yt-dlp)' : 'Download the video on this page (yt-dlp)';
+}
+
+function saveFormat() {
+  chrome.storage.local.set({videoMode: format.mode, videoQuality: format.quality});
+  renderFormat();
+  if (lastState) renderVideos(lastState.media, lastState.tab);
+}
 
 function renderVideos(media, tab) {
   const list = $('videos');
@@ -80,7 +114,7 @@ function renderVideos(media, tab) {
     name.title = item.url;
     const meta = document.createElement('span');
     meta.className = 'meta';
-    meta.textContent = [formatSize(item.size), item.type === 'page' ? 'uses yt-dlp' : ''].filter(Boolean).join(' · ');
+    meta.textContent = [formatSize(item.size), itemNote(item)].filter(Boolean).join(' · ');
     info.append(name, meta);
     const button = document.createElement('button');
     button.textContent = 'Download';
@@ -100,14 +134,25 @@ function renderVideos(media, tab) {
 async function refresh() {
   let state;
   try { state = await call({action: 'status'}); } catch { state = null; }
-  if (!state) { renderStatus({ok: false, message: 'Could not reach the extension. Reload it in the browser\'s extensions page.'}); return; }
+  if (!state) { renderStatus({ok: false, message: 'Could not reach the extension. Reload it in the browser\'s extensions page.'}); renderFormat(); return; }
+  lastState = state;
   renderStatus(state.ping);
   $('catching').checked = state.catching;
+  if (state.format) format = state.format;
+  renderFormat();
   renderVideos(state.media, state.tab);
   if (state.lastResult && !$('result').textContent) showResult(state.lastResult);
 }
 
 $('catching').addEventListener('change', event => { chrome.storage.local.set({catching: event.target.checked}); });
+
+for (const radio of document.querySelectorAll('input[name="mode"]')) {
+  radio.addEventListener('change', () => { if (radio.checked) { format = {...format, mode: radio.value === 'mp3' ? 'mp3' : 'video'}; saveFormat(); } });
+}
+$('quality').addEventListener('change', event => {
+  format = {...format, quality: QUALITIES.includes(event.target.value) ? event.target.value : 'best'};
+  saveFormat();
+});
 
 $('page-video').addEventListener('click', async event => {
   event.target.disabled = true;

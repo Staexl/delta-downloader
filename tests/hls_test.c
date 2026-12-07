@@ -448,6 +448,41 @@ static void test_master(void) {
         "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.5\"\nlow.m3u8\n"
         "#EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS=\"mp4a.40.2\"\nhigh.m3u8\n";
     CHECK(parse_text(radio, L"http://h/x.m3u8", &p, &r) == HLS_OK && hls_choose_variant(&p, &index) == HLS_OK && index == 1, "all audio-only: best audio");
+    CHECK(hls_choose_variant_within(&p, 360, &index) == HLS_OK && index == 1, "height limit: audio-only variants keep the best audio");
+    hls_free(&p);
+
+    /* height limit (2.2) */
+    const char *ladder =
+        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\nv360.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720\nv720.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720\nv720b.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nv1080.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160\nv2160.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=20000000\nunknown.m3u8\n";
+    CHECK(parse_text(ladder, L"http://h/x.m3u8", &p, &r) == HLS_OK && p.variant_count == 6, "ladder parses");
+    CHECK(hls_choose_variant(&p, &index) == HLS_OK && index == 5, "no limit: most BANDWIDTH, even without RESOLUTION");
+    CHECK(hls_choose_variant_within(&p, 0, &index) == HLS_OK && index == 5, "limit 0 is no limit");
+    CHECK(hls_choose_variant_within(&p, 2160, &index) == HLS_OK && index == 4, "limit 2160: the 4K variant");
+    CHECK(hls_choose_variant_within(&p, 1080, &index) == HLS_OK && index == 3, "limit 1080: 1080p");
+    CHECK(hls_choose_variant_within(&p, 1440, &index) == HLS_OK && index == 3, "limit 1440 without a 1440p variant: 1080p");
+    CHECK(hls_choose_variant_within(&p, 720, &index) == HLS_OK && index == 1, "limit 720: the 720p variant with more BANDWIDTH");
+    CHECK(hls_choose_variant_within(&p, 480, &index) == HLS_OK && index == 0, "limit 480: 360p");
+    CHECK(hls_choose_variant_within(&p, 240, &index) == HLS_OK && index == 0, "limit below every variant: the smallest picture");
+    hls_free(&p);
+    const char *tall =
+        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080\na.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=7000000,RESOLUTION=1920x1080\nb.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=2560x1440\nc.m3u8\n";
+    CHECK(parse_text(tall, L"http://h/x.m3u8", &p, &r) == HLS_OK && hls_choose_variant_within(&p, 720, &index) == HLS_OK && index == 1,
+        "every variant taller: the smallest picture with the most BANDWIDTH");
+    hls_free(&p);
+    const char *blind =
+        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3000000\nhigh.m3u8\n";
+    CHECK(parse_text(blind, L"http://h/x.m3u8", &p, &r) == HLS_OK && hls_choose_variant_within(&p, 360, &index) == HLS_OK && index == 1,
+        "no RESOLUTION anywhere: the limit cannot apply, best BANDWIDTH");
+    hls_free(&p);
+    CHECK(parse_text(MASTER_SEPARATE, L"https://example.com/m.m3u8", &p, &r) == HLS_OK
+        && hls_choose_variant_within(&p, 720, &index) == HLS_ERR_SEPARATE_AUDIO && index == -1, "height limit: separate sound still goes to yt-dlp");
     hls_free(&p);
 
     const char *broken =

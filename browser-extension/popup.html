@@ -19,6 +19,22 @@
 
   <section aria-labelledby="videos-title">
     <h2 id="videos-title">Videos on this page</h2>
+    <div class="format">
+      <div class="seg" role="radiogroup" aria-label="Save videos as">
+        <label><input type="radio" name="mode" value="video" checked><span>Video</span></label>
+        <label><input type="radio" name="mode" value="mp3"><span>MP3 audio</span></label>
+      </div>
+      <select id="quality" aria-label="Video quality" aria-describedby="format-note">
+        <option value="best">Best quality</option>
+        <option value="2160p">2160p · 4K</option>
+        <option value="1440p">1440p · 2K</option>
+        <option value="1080p">1080p · Full HD</option>
+        <option value="720p">720p · HD</option>
+        <option value="480p">480p</option>
+        <option value="360p">360p</option>
+      </select>
+    </div>
+    <p id="format-note" class="hint" aria-live="polite"></p>
     <ul id="videos" class="videos"></ul>
     <p id="videos-empty" class="empty">No videos found yet. Play the video, then open this again.</p>
     <button id="page-video" class="secondary">Download the video on this page (yt-dlp)</button>

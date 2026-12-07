@@ -576,9 +576,12 @@ int host_run(HINSTANCE instance, int show, const wchar_t *state_dir, const wchar
     }
     DDSettings settings;
     dd_get_settings(&settings);
-    int light = !wcscmp(settings.theme, L"caramella");
-    COLORREF canvas = light ? RGB(0xFF, 0xE2, 0xF7) : RGB(0x07, 0x14, 0x26);
-    COLORREF caption_text = light ? RGB(0x35, 0x11, 0x49) : RGB(0xE4, 0xEE, 0xFC);
+    /* The window frame wears the theme's own colours (the same values as THEMES in the interface script). */
+    COLORREF canvas = RGB(0x07, 0x14, 0x26), caption_text = RGB(0xE4, 0xEE, 0xFC);
+    if (!wcscmp(settings.theme, L"caramella")) { canvas = RGB(0xFF, 0xE2, 0xF7); caption_text = RGB(0x35, 0x11, 0x49); }
+    else if (!wcscmp(settings.theme, L"grid")) { canvas = RGB(0xFF, 0xFF, 0xFF); caption_text = RGB(0x0B, 0x0B, 0x0C); }
+    else if (!wcscmp(settings.theme, L"ocean")) { canvas = RGB(0x18, 0x11, 0x1D); caption_text = RGB(0xFB, 0xEE, 0xF6); }
+    int light = canvas == RGB(0xFF, 0xE2, 0xF7) || canvas == RGB(0xFF, 0xFF, 0xFF);
     g_background = CreateSolidBrush(canvas);
     WNDCLASSEXW window_class = { .cbSize = sizeof(window_class), .lpfnWndProc = window_procedure, .hInstance = instance,
         .hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1)), .hIconSm = LoadIconW(instance, MAKEINTRESOURCEW(1)),

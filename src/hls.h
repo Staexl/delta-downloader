@@ -162,6 +162,7 @@ typedef struct {
     void *context;                      /* for cancelled and progress */
     int workers;                        /* 1..HLS_MAX_WORKERS */
     DWORD retry_delay_ms;               /* first wait between attempts, doubled each time; 0 = 500 */
+    int max_height;                     /* 0: the best variant; else the best one no taller (hls_choose_variant_within) */
 } HlsRunOptions;
 
 /* ---- playlists ---- */
@@ -172,6 +173,10 @@ const char *hls_text(const HlsPlaylist *playlist, uint32_t offset);
 /* Best BANDWIDTH (ties: larger RESOLUTION) among variants whose sound is muxed. Audio-only variants
  * count only when every variant is audio-only. HLS_ERR_SEPARATE_AUDIO when no variant qualifies. */
 int hls_choose_variant(const HlsPlaylist *master, int *index);
+/* The same choice with a picture limit (2.2): the best variant whose RESOLUTION height is at most max_height;
+ * when every variant with a known height is taller, the smallest of them (most BANDWIDTH among equals); when no
+ * variant gives a height, or max_height is 0, or only audio-only variants qualify, hls_choose_variant's answer. */
+int hls_choose_variant_within(const HlsPlaylist *master, int max_height, int *index);
 /* HLS_ERR_INVALID, HLS_ERR_PROTECTED, HLS_ERR_LIVE or HLS_OK for a parsed media playlist. */
 int hls_check_media(const HlsPlaylist *media);
 /* Fetches url; a master playlist leads to its best variant. On HLS_OK media holds the checked media

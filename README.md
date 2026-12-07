@@ -1,8 +1,15 @@
-# Delta Downloader 2.1
+# Delta Downloader 2.2
 
 Delta is a download manager for Windows. It downloads files from HTTP and HTTPS links, and it downloads torrents from .torrent files and magnet links. It splits large files over several connections, keeps partial files so a download can resume, and handles servers that stop answering. With its browser extension it also takes over downloads, videos and magnet links from Chrome and Edge.
 
-Version 2.1.0 was released on 6 December 2026. It builds on 2.0.0 (17 November 2026), which replaced 1.3.0. Downloads are on the [releases page](https://github.com/Staexl/delta-downloader/releases).
+Version 2.2.0 was released on 7 December 2026. It builds on 2.1.0 (6 December 2026) and 2.0.0 (17 November 2026), which replaced 1.3.0. Downloads are on the [releases page](https://github.com/Staexl/delta-downloader/releases).
+
+## What is new in 2.2
+
+- **Two new animated themes.** **Grid** draws the file type in giant cells that fill as the bytes arrive. **Ocean Drive** lights the file name as a neon sign on a deco hotel front, with cars, searchlights and reflections that follow the real speeds. The theme button cycles all four themes; Settings has a card for each. Reduced motion draws still scenes.
+- **Choose MP3 or a size on the video itself.** The **Download** button over videos has a small arrow that opens the same MP3 and quality choice.
+- **MP3 and resolution.** The extension's toolbar window has a **Video / MP3 audio** switch and a quality list (Best, or a cap from 2160p to 360p). A cap takes the largest picture that fits, for video pages (yt-dlp) and for HLS streams Delta saves itself. **MP3 audio** saves the sound with the title, artist and cover art (needs ffmpeg). The Add dialog has the same choice under **Save as**.
+- **Clearer last step.** A video page's last step now shows as Merging, Converting (to MP3) or Finishing.
 
 ## What is new in 2.1
 
@@ -41,7 +48,7 @@ No installer is needed. The build is unsigned, so Windows may show a warning on 
 
 Delta is one portable file, `DeltaDownloader.exe` (in the release zip). Put it anywhere and start it. The web interface and the WebView2 loader are inside the exe.
 
-1. Choose **Add download** (Ctrl+N). Paste one link per line (web links or magnet links), or choose a .torrent file. You can also drop a .torrent file on the window. For a single web link you can choose **Video page (yt-dlp)**; `.m3u8` links are recognised as streams.
+1. Choose **Add download** (Ctrl+N). Paste one link per line (web links or magnet links), or choose a .torrent file. You can also drop a .torrent file on the window. For a single web link you can choose **Video page (yt-dlp)**; `.m3u8` links are recognised as streams. For video pages and streams, **Save as** picks the best video, a resolution cap, or MP3 audio.
 2. Choose a folder. For a single web link you can set the file name, the number of connections, a checksum to verify, and mirror links.
 3. Choose **Download now** or **Add paused**.
 
@@ -68,7 +75,7 @@ Command line: `DeltaDownloader.exe --version` prints the version. `--state <fold
 
 ## Browser extension
 
-The Chrome/Edge extension (version 1.2.0, in `browser-extension`) is optional. Setup takes about two minutes and is described in [docs/BROWSER_SETUP.md](docs/BROWSER_SETUP.md):
+The Chrome/Edge extension (version 1.4.0, in `browser-extension`) is optional. Setup takes about two minutes and is described in [docs/BROWSER_SETUP.md](docs/BROWSER_SETUP.md):
 
 1. Load the `browser-extension` folder with **Load unpacked** (Developer mode) and copy its ID.
 2. Run `install-browser.ps1 -ExtensionId <ID>`. It registers Delta's native messaging host for the current user.

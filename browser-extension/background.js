@@ -1,6 +1,6 @@
-// Delta Downloader extension 1.2.0. Hands downloads, videos and links to the native host "com.delta.downloader"
+// Delta Downloader extension 1.3.0. Hands downloads, videos and links to the native host "com.delta.downloader"
 // (the Delta executable, registered per user by install-browser.ps1) with protocol v2:
-// {v: 2, kind, url, referrer, userAgent, filename, title, size, source, cookies}. Reply: {ok, code, message}.
+// {v: 2, kind, url, referrer, userAgent, filename, title, size, source, cookies, format}. Reply: {ok, code, message}.
 // The service worker can be stopped at any time, so anything that matters later lives in chrome.storage.
 const HOST = 'com.delta.downloader';
 const SETUP_HELP = 'docs\\BROWSER_SETUP.md';
@@ -31,6 +31,18 @@ const shortHash = text => { let h = 5381; for (let i = 0; i < text.length; i++) 
 async function catchingOn() {
   const {catching} = await chrome.storage.local.get('catching');
   return catching !== false;
+}
+
+// What page videos and streams are saved as, chosen in the popup (Delta 2.2): 'best', a picture limit such as
+// '720p', or 'mp3' for the sound alone. Plain file links are always saved as they are.
+const QUALITIES = ['best', '2160p', '1440p', '1080p', '720p', '480p', '360p'];
+async function formatChoice() {
+  const {videoMode, videoQuality} = await chrome.storage.local.get(['videoMode', 'videoQuality']);
+  return {mode: videoMode === 'mp3' ? 'mp3' : 'video', quality: QUALITIES.includes(videoQuality) ? videoQuality : 'best'};
+}
+async function chosenFormat() {
+  const choice = await formatChoice();
+  return choice.mode === 'mp3' ? 'mp3' : choice.quality;
 }
 
 // One queue for read-modify-write of the per-tab media lists.
@@ -121,7 +133,7 @@ function cleanReferrer(url) {
   } catch { return ''; }
 }
 
-// fields: {url, kind, source, referrer, filename, title, size, cookieUrls (extra URLs whose cookies apply)}
+// fields: {url, kind, source, referrer, filename, title, size, format, cookieUrls (extra URLs whose cookies apply)}
 async function buildRequest(fields) {
   const {url, kind = 'auto', source = 'menu'} = fields;
   const request = {v: 2, kind, url, source};
@@ -134,6 +146,8 @@ async function buildRequest(fields) {
   if (fields.filename) request.filename = String(fields.filename).slice(0, 255);
   if (fields.title) request.title = String(fields.title).slice(0, 300);
   if (Number.isFinite(fields.size) && fields.size >= 0) request.size = fields.size;
+  // Only streams and page videos have a format; "best" is Delta's default and is left out.
+  if ((kind === 'hls' || kind === 'page') && fields.format && fields.format !== 'best') request.format = fields.format;
   if (request.cookies && !request.cookies.length) delete request.cookies;
   while (request.cookies && textBytes(JSON.stringify(request)) > MAX_MESSAGE_BYTES) request.cookies.length = Math.floor(request.cookies.length / 2);
   return request;
@@ -360,24 +374,27 @@ async function tabInfo(tabId) {
   try { return await chrome.tabs.get(tabId); } catch { return {}; }
 }
 
-// Sends one detected item for a tab.
+// Sends one detected item for a tab. With MP3 chosen a plain video file goes to yt-dlp as well (Delta hands a
+// stream playlist to yt-dlp by itself).
 async function sendItem(item, tab, source) {
-  const kind = item.type === 'hls' ? 'hls' : item.type === 'page' ? 'page' : 'auto';
-  return deliver({url: item.url, kind, source, referrer: tab.url, title: kind === 'auto' ? undefined : tab.title, size: item.size || undefined},
+  const format = await chosenFormat();
+  const kind = item.type === 'hls' ? 'hls' : item.type === 'page' || format === 'mp3' ? 'page' : 'auto';
+  return deliver({url: item.url, kind, source, referrer: tab.url, title: kind === 'auto' ? undefined : tab.title, size: item.size || undefined, format},
     {tabId: tab.id, name: item.label});
 }
 
-function sendPage(tab, source) {
-  if (!isWeb(tab.url)) return Promise.resolve({ok: false, message: 'Open the page with the video first.'});
-  return deliver({url: tab.url, kind: 'page', source, referrer: tab.url, title: tab.title}, {tabId: tab.id, name: tab.title});
+async function sendPage(tab, source) {
+  if (!isWeb(tab.url)) return {ok: false, message: 'Open the page with the video first.'};
+  return deliver({url: tab.url, kind: 'page', source, referrer: tab.url, title: tab.title, format: await chosenFormat()}, {tabId: tab.id, name: tab.title});
 }
 
 // The "Download this video" choice (context menu 3rd entry and the overlay): an http(s) source is the file itself,
 // anything else (blob:, MediaSource) is the best media seen on the tab, else the page through yt-dlp.
 async function sendVideo({src, tab, source}) {
   if (isWeb(src)) {
-    const kind = isHlsUrl(src) ? 'hls' : 'auto';
-    return deliver({url: src, kind, source, referrer: tab.url, title: kind === 'hls' ? tab.title : undefined}, {tabId: tab.id});
+    const format = await chosenFormat();
+    const kind = isHlsUrl(src) ? 'hls' : format === 'mp3' ? 'page' : 'auto';
+    return deliver({url: src, kind, source, referrer: tab.url, title: kind === 'auto' ? undefined : tab.title, format}, {tabId: tab.id});
   }
   const best = bestMedia(await mediaOf(tab.id));
   return best ? sendItem(best, tab, source) : sendPage(tab, source);
@@ -391,7 +408,8 @@ async function handleMenuClick(info, tab) {
     case 'delta-magnet': {
       const url = info.linkUrl || info.srcUrl;
       const kind = isWeb(url) && isHlsUrl(url) ? 'hls' : 'auto';
-      return deliver({url, kind, source: 'menu', referrer: page, title: kind === 'hls' ? tab.title : undefined}, {tabId: tab.id});
+      return deliver({url, kind, source: 'menu', referrer: page, title: kind === 'hls' ? tab.title : undefined,
+        format: kind === 'hls' ? await chosenFormat() : undefined}, {tabId: tab.id});
     }
     case 'delta-video': return sendVideo({src: info.srcUrl, tab: {...tab, url: page}, source: 'menu'});
     case 'delta-page': return sendPage({...tab, url: page}, 'menu');
@@ -402,10 +420,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => { handleMenuClick(info,
 // ---------- messages from the popup and the content script
 
 async function status(tabId) {
-  const [ping, local, entry, tab] = await Promise.all([
-    sendNative({v: 2, action: 'ping'}), chrome.storage.local.get(['catching', 'lastResult']), mediaOf(tabId), tabInfo(tabId)
+  const [ping, local, entry, tab, format] = await Promise.all([
+    sendNative({v: 2, action: 'ping'}), chrome.storage.local.get(['catching', 'lastResult']), mediaOf(tabId), tabInfo(tabId), formatChoice()
   ]);
-  return {ping, catching: local.catching !== false, lastResult: local.lastResult || null, media: entry, tab: {id: tab.id, url: tab.url, title: tab.title}};
+  return {ping, catching: local.catching !== false, lastResult: local.lastResult || null, media: entry, tab: {id: tab.id, url: tab.url, title: tab.title}, format};
 }
 
 async function handleMessage(message, sender) {
@@ -414,7 +432,8 @@ async function handleMessage(message, sender) {
     case 'download': {
       const url = typeof message.url === 'string' ? message.url.trim() : '';
       if (!isWeb(url) && !isMagnet(url)) return {ok: false, message: 'Paste one HTTP, HTTPS or magnet link.'};
-      return deliver({url, kind: isWeb(url) && isHlsUrl(url) ? 'hls' : 'auto', source: 'popup'});
+      const kind = isWeb(url) && isHlsUrl(url) ? 'hls' : 'auto';
+      return deliver({url, kind, source: 'popup', format: kind === 'hls' ? await chosenFormat() : undefined});
     }
     case 'status': return status(tabId);
     case 'send-media': {

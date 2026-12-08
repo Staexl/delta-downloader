@@ -80,7 +80,7 @@ Command line: `DeltaDownloader.exe --version` prints the version. `--state <fold
 
 ## Browser extension
 
-The Chrome/Edge extension (version 1.5.0, in `browser-extension`) is optional. Setup takes about two minutes and is described in [docs/BROWSER_SETUP.md](docs/BROWSER_SETUP.md):
+The Chrome/Edge extension (version 1.6.0, in `browser-extension`) is optional. Setup takes about two minutes and is described in [docs/BROWSER_SETUP.md](docs/BROWSER_SETUP.md):
 
 1. Load the `browser-extension` folder with **Load unpacked** (Developer mode) and copy its ID.
 2. Run `install-browser.ps1 -ExtensionId <ID>`. It registers Delta's native messaging host for the current user.

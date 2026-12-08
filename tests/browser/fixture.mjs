@@ -25,6 +25,12 @@ export async function startFixture() {
         fetch('/media/stream.mpd').then(r => r.text());
         fetch('/media/seg1.ts').then(r => r.arrayBuffer());
       </script>`, 'Video page'),
+    // Hover previews: one inside its link and dropped when the pointer leaves it (as YouTube does), one laid over its link.
+    '/thumbs.html': () => html(`<a id="card" href="/watch/inside" style="display:block;width:400px">
+        <video id="inside" src="/media/clip.mp4" width="400" height="225" muted style="display:block"></video></a>
+      <div style="position:relative;width:400px;height:225px;margin-top:40px"><a href="/watch/under" style="display:block;width:400px;height:225px"></a>
+        <video id="over" src="/media/clip.mp4" width="400" height="225" muted style="position:absolute;left:0;top:0"></video></div>
+      <script>document.getElementById('card').addEventListener('mouseleave', () => document.getElementById('inside').removeAttribute('src'));</script>`, 'Thumbnail list'),
     '/cookies.html': () => html('cookies'),
   };
 

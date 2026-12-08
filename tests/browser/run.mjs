@@ -1,4 +1,4 @@
-// Real-Chrome harness for the Delta browser extension (1.5.0). Stdlib only (Node 22+).
+// Real-Chrome harness for the Delta browser extension (1.6.0). Stdlib only (Node 22+).
 // Starts a separate Chrome (own --user-data-dir under tests\runs, window placed off-screen because headless Chrome has
 // no contextMenus API), loads browser-extension\ through Extensions.loadUnpacked, replaces chrome.runtime.sendNativeMessage
 // inside the service worker with a recorder, and drives fixture pages. Nothing is registered anywhere; the owner's
@@ -111,8 +111,8 @@ let linksPage;
 
 addCase('setup', async () => {
   const manifest = await inSw('chrome.runtime.getManifest()');
-  check('manifest is 1.5.0 with the contract permissions',
-    manifest.version === '1.5.0' &&['contextMenus', 'nativeMessaging', 'storage', 'downloads', 'cookies', 'webRequest', 'notifications'].every((p) => manifest.permissions.includes(p))
+  check('manifest is 1.6.0 with the contract permissions',
+    manifest.version === '1.6.0' &&['contextMenus', 'nativeMessaging', 'storage', 'downloads', 'cookies', 'webRequest', 'notifications'].every((p) => manifest.permissions.includes(p))
     && manifest.host_permissions.includes('<all_urls>'), manifest.permissions);
   const icons = await Promise.all([16, 32, 48, 128].map((s) => evaluate(sw, `fetch(chrome.runtime.getURL('icons/icon-${s}.png')).then(r => r.blob()).then(b => b.size > 100)`)));
   check('icons 16/32/48/128 load', icons.every(Boolean));
@@ -429,6 +429,33 @@ addCase('overlay', async () => {
   // and Chrome holds back its media requests.
   await waitFor(async () => (await evaluate(page.session, `!document.fullscreenElement`)) === true, 3000);
   await sleep(500);
+  await send('Target.closeTarget', { targetId: page.targetId });
+});
+
+addCase('thumbnails', async () => {
+  const page = await openPage(fixture.base + '/thumbs.html');
+  await send('DOM.enable', {}, page.session);
+  await sleep(500);
+  for (const [id, wanted] of [['inside', '/watch/inside'], ['over', '/watch/under']]) {
+    await move(page, 800, 600);
+    await sleep(900);
+    const [x, y] = await center(page, '#' + id);
+    await move(page, x, y);
+    const box = await waitFor(() => pillBox(page), 4000);
+    const before = (await native()).length;
+    if (box) { await move(page, box.x, box.y); await sleep(300); await mouseClick(page, [box.x, box.y]); }
+    const [call] = box ? await newCalls(before) : [];
+    const m = call && call.message;
+    check(`thumbnail: preview ${id === 'inside' ? 'inside' : 'over'} a link sends that link, not the preview clip or the list page`,
+      m && m.kind === 'page' && m.url === fixture.base + wanted && !('title' in m), m && { kind: m.kind, url: m.url, title: m.title });
+  }
+  const listing = await inSw(`['https://www.youtube.com/', 'https://www.youtube.com/results?search_query=a', 'https://www.google.com/search?q=a', 'https://www.youtube.com/watch?v=a', 'https://www.youtube.com/shorts/a', 'https://example.com/'].map(isListing)`);
+  check('thumbnail: list pages are never sent as the video', JSON.stringify(listing) === '[true,true,true,false,false,false]', listing);
+  const sentBefore = (await native()).length;
+  await inSw(`sendVideo({src: 'blob:x', tab: {url: 'https://www.youtube.com/', title: 'YouTube'}, source: 'overlay'}).then(() => true)`);
+  const refusal = await inSw(`chrome.storage.local.get('lastResult').then(v => v.lastResult)`);
+  check('thumbnail: a list page with no link found sends nothing and records why',
+    refusal && refusal.code === 'no-link' && (await native()).length === sentBefore, refusal);
   await send('Target.closeTarget', { targetId: page.targetId });
 });
 

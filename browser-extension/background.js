@@ -1,4 +1,4 @@
-// Delta Downloader extension 1.3.0. Hands downloads, videos and links to the native host "com.delta.downloader"
+// Delta Downloader extension 1.6.0. Hands downloads, videos and links to the native host "com.delta.downloader"
 // (the Delta executable, registered per user by install-browser.ps1) with protocol v2:
 // {v: 2, kind, url, referrer, userAgent, filename, title, size, source, cookies, format}. Reply: {ok, code, message}.
 // The service worker can be stopped at any time, so anything that matters later lives in chrome.storage.
@@ -388,9 +388,34 @@ async function sendPage(tab, source) {
   return deliver({url: tab.url, kind: 'page', source, referrer: tab.url, title: tab.title, format: await chosenFormat()}, {tabId: tab.id, name: tab.title});
 }
 
-// The "Download this video" choice (context menu 3rd entry and the overlay): an http(s) source is the file itself,
-// anything else (blob:, MediaSource) is the best media seen on the tab, else the page through yt-dlp.
-async function sendVideo({src, tab, source}) {
+// YouTube and Google pages that only list videos: sending one would save something other than the video meant.
+function isListing(url) {
+  try {
+    const {hostname, pathname} = new URL(url);
+    if (/(^|\.)youtube\.com$/i.test(hostname)) return !/^\/(watch$|shorts\/|live\/|embed\/|clip\/)/.test(pathname);
+    return /^(www\.)?google(\.com?)?\.[a-z]{2,3}$/i.test(hostname) && /^\/(search)?$/.test(pathname);
+  } catch { return false; }
+}
+
+// The "Download this video" choice (context menu 3rd entry and the overlay): a thumbnail preview is the page it
+// links to (link, from the overlay), an http(s) source is the file itself, anything else (blob:, MediaSource) is
+// the best media seen on the tab, else the page through yt-dlp.
+async function sendVideo({src, link, tab, source}) {
+  if (isWeb(link)) {
+    const format = await chosenFormat();
+    const file = /\.(mp4|m4v|webm|mov|mkv|mp3|m4a|ogg|flac|wav)$/.test(pathOf(link));
+    const kind = isHlsUrl(link) ? 'hls' : file && format !== 'mp3' ? 'auto' : 'page';
+    // No title: the tab's belongs to the list of thumbnails, not to this video.
+    return deliver({url: link, kind, source, referrer: tab.url, format}, {tabId: tab.id});
+  }
+  if (isListing(tab.url)) {
+    const message = 'Delta could not tell which video this is. Open the video, then download it.';
+    // Recorded like any other failed send, so the toolbar window can say why nothing arrived.
+    await chrome.storage.local.set({lastResult: {ok: false, code: 'no-link', message, name: tab.title || '', time: Date.now()}});
+    notify(message);
+    flashBadge(false, tab.id);
+    return {ok: false, message};
+  }
   if (isWeb(src)) {
     const format = await chosenFormat();
     const kind = isHlsUrl(src) ? 'hls' : format === 'mp3' ? 'page' : 'auto';
@@ -450,7 +475,7 @@ async function handleMessage(message, sender) {
       if (!result.ok && tabId != null) chrome.tabs.update(tabId, {url}).catch(() => {});
       return result;
     }
-    case 'overlay': return sendVideo({src: message.src, tab: {...(await tabInfo(tabId)), id: tabId}, source: 'overlay'});
+    case 'overlay': return sendVideo({src: message.src, link: message.link, tab:{...(await tabInfo(tabId)), id: tabId}, source: 'overlay'});
   }
   return {ok: false, message: 'Unknown request.'};
 }

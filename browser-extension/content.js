@@ -404,10 +404,48 @@
     pill.style.top = y + 'px';
   }
 
+  // ---- which video is meant: a hover preview (YouTube, Google and most thumbnail grids) is not the video itself,
+  // so the page it leads to is what gets sent
+  const GOOGLE = /(^|\.)google(\.com?)?\.[a-z]{2,3}$/i;
+  const LINK_DEPTH = 15, COVERS = .6;
+  let linked = '';   // taken while the pointer is on the preview: pages drop the preview once it moves to the pill
+
+  function otherPage(address) {
+    try {
+      let url = new URL(address, location.href);
+      if (GOOGLE.test(url.hostname) && url.pathname === '/url') url = new URL(url.searchParams.get('url') || url.searchParams.get('q'));
+      if (!/^https?:$/.test(url.protocol) || /\.(avif|gif|jpe?g|png|svg|webp)$/i.test(url.pathname)) return '';
+      return url.href.split('#')[0] === location.href.split('#')[0] ? '' : url.href;
+    } catch { return ''; }
+  }
+
+  function linkOf(media) {
+    if (media.controls) return '';   // a player you can operate, not a thumbnail
+    const google = GOOGLE.test(location.hostname);
+    for (let node = media, depth = 0; node && depth < LINK_DEPTH; node = node.parentElement || node.getRootNode().host, depth++) {
+      // Google keeps a result's address on a wrapper of the preview, not in a link around it.
+      const named = google && (node.getAttribute('data-curl') || node.getAttribute('data-surl'));
+      if (named) return otherPage(named);
+      if (node.tagName === 'A' && node.hasAttribute('href')) return otherPage(node.href);
+    }
+    // Elsewhere a silent preview may only be laid over the thumbnail's link.
+    if (!media.muted) return '';
+    const box = media.getBoundingClientRect();
+    for (const node of document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2)) {
+      const link = node.closest('a[href]');
+      if (!link || typeof link.href !== 'string') continue;
+      const over = node.getBoundingClientRect();
+      const shared = Math.max(Math.min(over.right, box.right) - Math.max(over.left, box.left), 0) * Math.max(Math.min(over.bottom, box.bottom) - Math.max(over.top, box.top), 0);
+      if (shared >= COVERS * box.width * box.height) return otherPage(link.href);
+    }
+    return '';
+  }
+
   function show(target) {
     if (!eligible(target)) return hide();
     ensureOverlay();
     clearTimeout(hideTimer);
+    linked = linkOf(target);
     video = target;
     pill.classList.add('on');
     place();
@@ -467,9 +505,10 @@
     if (!video) return;
     clearTimeout(resultTimer);
     state('sending', 'Sending…');
-    const result = await send({action: 'overlay', src: video ? video.currentSrc || video.src || '' : ''});
+    const result = await send({action: 'overlay', link: linked, src: video.currentSrc || video.src || ''});
     const ok = result && result.ok;
-    state(ok ? 'sent' : 'failed', ok ? 'Sent' : 'Not sent');
+    // A tab left open while the extension was reloaded can no longer reach it: say what fixes that.
+    state(ok ? 'sent' : 'failed', ok ? 'Sent' : chrome.runtime?.id ? 'Not sent' : 'Refresh page');
     resultTimer = setTimeout(() => state('', idleLabel()), RESULT_MS);
   }
 })();

@@ -1,6 +1,6 @@
 # Connect Chrome or Edge to Delta
 
-The browser extension (version 1.5.0) hands things from your browser to the Delta Downloader app on this computer:
+The browser extension (version 1.6.0) hands things from your browser to the Delta Downloader app on this computer:
 
 - **Your browser's downloads.** Delta takes them with the page's cookies and referrer, so sign-in links and hotlink-protected files work. If Delta cannot take one, Chrome keeps it.
 - **Videos.** Direct video files and HLS streams (`.m3u8`) are saved by Delta. Video pages (YouTube and similar) go through yt-dlp.
@@ -14,7 +14,7 @@ Two small pieces make it work. The extension lives in the browser. A "native mes
 2. **Load the extension.**
    - Chrome: open `chrome://extensions`. Edge: open `edge://extensions`.
    - Turn on **Developer mode**, choose **Load unpacked**, and pick the project's `browser-extension` folder.
-   - Copy the **ID** the browser shows for "Delta Downloader" (32 letters, a to p). The version should read 1.5.0.
+   - Copy the **ID** the browser shows for "Delta Downloader" (32 letters, a to p). The version should read 1.6.0.
 3. **Register the host.** In PowerShell, from the project folder:
 
    ```

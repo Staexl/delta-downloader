@@ -223,6 +223,16 @@ def open_add_dialog(ui, how="button"):
     ui.wait("document.querySelector('#dlg-add').open", what="the Add dialog to open")
 
 
+def choose_files(ui, count):
+    """Answers 'Choose what to download', which a magnet opens once its file list is known: takes everything."""
+    ui.wait("document.querySelector('#dlg-pick').open && !document.querySelector('#pick-tree').hidden", timeout=30, what="the file list of the magnet")
+    listed = ui.js("document.querySelectorAll('#pick-tree [data-pick]').length")
+    if listed != count:
+        raise CaseFailure("the picker lists %d files, expected %d" % (listed, count))
+    ui.click("#pick-start")
+    ui.wait("!document.querySelector('#dlg-pick').open", what="the picker to close")
+
+
 def add_through_dialog(ui, links, folder, name=None, mirrors=None, paused=False, how="button"):
     """Fills the Add dialog like a user and submits it. Returns the ids of the new jobs (by link)."""
     before = {job["id"] for job in ui.jobs()}

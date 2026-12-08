@@ -5,7 +5,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from context import (MIB, CaseFailure, add_through_dialog, free_port, open_add_dialog, sha256, sha256_file,
+from context import (choose_files, MIB, CaseFailure, add_through_dialog, free_port, open_add_dialog, sha256, sha256_file,
                      wait_status)
 from leecher import leech
 from ui import CTRL
@@ -65,11 +65,13 @@ def torrents(ctx):
 
     how = open_torrent_file(ctx, ui, app, torrent_path)
     ui.wait("!document.querySelector('#add-torrent').hidden", timeout=10, what="the torrent card")
-    names = ui.js("[...document.querySelectorAll('#add-torrent [data-pick]')].map((b) => b.nextElementSibling.textContent)")
+    # The files are a folder tree: each box's title keeps the whole path.
+    names = ui.js("[...document.querySelectorAll('#add-torrent [data-pick]')].map((b) => b.nextElementSibling.title)")
+    picks = ui.js("[...document.querySelectorAll('#add-torrent [data-pick]')].map((b) => Number(b.dataset.pick))")
     ctx.check(ui.text("#add-torrent .torrent-head b") == "Delta Test Album" and len(names) == 4,
               "the card shows the torrent and its 4 files (%s): %r" % (how, names))
     summary_all = ui.text("#add-torrent-summary")
-    skip = names.index("notes\\readme.txt")
+    skip = picks[names.index("notes\\readme.txt")]
     ui.click('#add-torrent [data-pick="%d"]' % skip)
     summary = ui.wait("document.querySelector('#add-torrent-summary').innerText.startsWith('3 files') && document.querySelector('#add-torrent-summary').innerText",
                       what="the summary to count 3 files")
@@ -121,6 +123,7 @@ def torrents(ctx):
               % (saved["seedRatio"], port, saved["torrentPort"], saved["torrentIncoming"]))
     magnet = fx.magnet_for(torrent_b, [tracker_b.url], "Delta Test Clip")
     [job_b] = add_through_dialog(ui, [magnet], ctx.downloads)
+    choose_files(ui, len(files_b))
     seen = []
     row = wait_status(ui, job_b["id"], "seeding", timeout=60, seen=seen)
     phases = [state for status, state in seen if status == "connecting"]

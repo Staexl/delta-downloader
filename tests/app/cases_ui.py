@@ -3,7 +3,7 @@ import time
 
 from cases_http import FAST_PATIENCE, check_continued, percent_matches, percent_value
 from cases_torrent import swarm, tree
-from context import (MIB, CaseFailure, add_through_dialog, make_payload, menu_item, open_add_dialog,
+from context import (choose_files, MIB, CaseFailure, add_through_dialog, make_payload, menu_item, open_add_dialog,
                      open_row_menu, row_button, sha256, sha256_file, wait_parts, wait_status)
 from ui import CTRL, SHIFT
 import torrent_fixture as fx
@@ -241,6 +241,7 @@ def drag_and_drop(ctx):
     ui.click("#add-start")
     ui.wait("!document.querySelector('#dlg-add').open", what="the dialog to close")
     job = next(job for job in ui.jobs() if job["kind"] == "torrent")
+    choose_files(ui, len(files))
     wait_status(ui, job["id"], "completed", timeout=60)
     for parts, data in files:
         path = ctx.downloads.joinpath("Dropped Magnet", *parts)
@@ -360,11 +361,11 @@ def settings(ctx):
 
     # The theme button switches at once and the choice survives a restart.
     ui.click("#btn-theme")
-    ctx.check(ui.js("document.documentElement.dataset.theme") == "midnight" and canvas(ui) == "#071426" and body_colour(ui) == "rgb(7, 20, 38)",
-              "the theme button switches to Midnight at once")
+    ctx.check(ui.js("document.documentElement.dataset.theme") == "grid" and canvas(ui) == "#ffffff",
+              "the theme button moves on to the next theme (Grid) at once")
     app, ui = ctx.relaunch(app)
-    ctx.check(ui.js("document.documentElement.dataset.theme") == "midnight" and ui.bridge("getSettings")["settings"]["theme"] == "midnight",
-              "Midnight is back after the next restart")
+    ctx.check(ui.js("document.documentElement.dataset.theme") == "grid" and ui.bridge("getSettings")["settings"]["theme"] == "grid",
+              "Grid is back after the next restart")
     ctx.close(app)
     return ("14 settings changed through the interface (folder, theme, motion, parallel, connections, limits, resume, retry limit, seeding, "
             "peers, port, incoming, proxy) persisted across a restart; Caramella and the theme button apply at once; bad proxy refused; "
